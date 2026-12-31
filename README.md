@@ -64,6 +64,14 @@ pwd   # 记下绝对路径，例如 /Users/leon/AILearn/scan-reader
 
 然后在 **Plugins → Add plugin** 中填入上面的绝对路径并安装、启用。本地目录以链接方式安装，修改源码后重新启用插件（或重启 DSH）即可加载新版本。
 
+### 方式三：命令行从 GitHub 安装
+
+```bash
+dsh plugin --profile web add github:zhuliyi10/scan-reader
+```
+
+安装完成后重启 DSH（或按宿主提示刷新页面）。
+
 ## 使用说明
 
 ### 1. 打开点读面板
@@ -149,6 +157,10 @@ pwd   # 记下绝对路径，例如 /Users/leon/AILearn/scan-reader
 
 **学习记录不见了？**
 学习记录仅保存在当前浏览器。请确认使用的是同一浏览器和同一站点地址，且没有清理站点数据或使用隐私窗口。
+
+## 收录授权
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
 
 ## 项目结构
 
