@@ -162,6 +162,10 @@ dsh plugin --profile web add github:zhuliyi10/scan-reader
 
 本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
 
+## 许可证
+
+[MIT](LICENSE) © 2026 zhuliyi10
+
 ## 项目结构
 
 | 文件/目录 | 说明 |
