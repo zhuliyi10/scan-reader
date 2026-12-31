@@ -70,6 +70,8 @@ pwd   # 记下绝对路径，例如 /Users/leon/AILearn/scan-reader
 
 在 DSH Web 左侧边栏底部点击 **点读**，右侧会打开「点读学习助手」面板。
 
+<img src="docs/screenshot-entry.jpg" alt="DSH 左侧边栏底部的「点读」入口" width="320">
+
 ### 2. 上传页面
 
 - 点击 **选择图片或 PDF**，或点击面板内容区域后按 `⌘V`（Windows：`Ctrl+V`）粘贴截图。
