@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Scan reader",
+    "description": "Open the reader from the composer. Upload an image or a PDF up to 25 MB, browse PDF pages, and recognize just the page you need. PDF previews require Poppler on the DSH host. Recognition sends the page image to the configured DSH model. Read by sentence and revisit recognized pages from this browser’s history.",
+    "detail": "docs/DETAIL.md"
+  }
+}

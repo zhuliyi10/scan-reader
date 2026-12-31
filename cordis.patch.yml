@@ -1,0 +1,3 @@
+- insert:
+    - id: scan-reader
+      name: '@local/scan-reader'

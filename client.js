@@ -1,0 +1,1049 @@
+window.__ModuleLoader__.load({
+  id: '@local/scan-reader',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+    const { useEffect, useRef, useState } = React;
+
+    const css = `
+      .scan-reader-nav,.scan-reader__panel{--sr-bg:var(--dsw-alias-bg-base,Canvas);--sr-fg:var(--dsw-alias-label-primary,CanvasText);--sr-muted:var(--dsw-alias-label-secondary,GrayText);--sr-line:var(--dsw-alias-border-l2,#8895a866);--sr-hover:var(--dsw-alias-interactive-bg-hover,#8895a822);--sr-accent:var(--dsw-alias-state-business-primary,#2468cd);color:var(--sr-fg);font:inherit}
+      .scan-reader__entry{box-sizing:border-box;display:flex;align-items:center;gap:var(--dsh-sidebar-label-gap,6px);width:100%;min-height:32px;margin:0;padding:5px 9px;border:0;border-radius:var(--dsw-radius-md,8px);background:transparent;color:var(--dsw-alias-label-primary,CanvasText);font:inherit;font-size:13px;line-height:22px;text-align:left;cursor:pointer}
+      .scan-reader__entry[data-wide=false]{width:36px;height:36px;padding:0;justify-content:center}
+      .scan-reader__entry:hover{background:var(--dsw-alias-interactive-bg-hover,#8895a822)}
+      .scan-reader__entry:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2468cd);outline-offset:-2px}
+      .scan-reader__entry svg{display:block;flex:none}
+      .scan-reader__entry-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .scan-reader__button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;border:1px solid var(--sr-line);border-radius:8px;padding:4px 10px;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}
+      .scan-reader__button:hover,.scan-reader__button[aria-pressed=true]{background:var(--sr-hover)}
+      .scan-reader__button:disabled{opacity:.55;cursor:default}
+      .scan-reader__button:focus-visible,.scan-reader__chunk:focus-visible{outline:2px solid var(--sr-accent);outline-offset:2px}
+      .scan-reader__panel{box-sizing:border-box;display:flex;flex-direction:column;width:100%;height:100%;min-height:0;max-height:calc(100dvh - 64px);background:var(--sr-bg);overflow:hidden}
+      .scan-reader__head{display:grid;gap:5px;flex:none;padding:6px 8px;border-bottom:1px solid var(--sr-line)}
+      .scan-reader__row{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap}.scan-reader__title{font-weight:650;font-size:14px;margin-inline-end:auto}
+      .scan-reader__toolbar{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;min-width:0}
+      .scan-reader__toolbar .scan-reader__row,.scan-reader__head>.scan-reader__row{gap:4px}
+      .scan-reader__head .scan-reader__button{min-height:27px;padding:2px 7px;font-size:12px}
+      .scan-reader__page-number{font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+      .scan-reader__voices{min-width:0;max-width:100%;max-height:38dvh;overflow:auto;font-size:13px}.scan-reader__voices summary{cursor:pointer;overflow-wrap:anywhere;padding:4px 0}.scan-reader__voice-groups{padding-inline-start:10px}.scan-reader__voice-list{display:grid;gap:5px;padding:4px 1px 6px}.scan-reader__voice-list .scan-reader__button{justify-content:start;text-align:start;min-width:0;overflow-wrap:anywhere}
+      .scan-reader__status{font-size:12px;line-height:1.5;color:var(--sr-muted);overflow-wrap:anywhere}.scan-reader__status[data-tone=error]{color:var(--dsw-alias-state-error-primary,#b42318)}
+      .scan-reader__speech-row{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);align-items:center;min-width:0}
+      .scan-reader__speech-status{min-width:0;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:end}.scan-reader__speech-status:not(:empty){padding-inline-start:8px}
+      .scan-reader__cache{min-width:0;max-width:100%;font-size:12px}.scan-reader__cache>summary{width:fit-content;max-width:100%;box-sizing:border-box;padding:3px 7px;border:1px solid var(--sr-line);border-radius:8px;cursor:pointer;overflow-wrap:anywhere}.scan-reader__cache>summary:hover,.scan-reader__cache[open]>summary{background:var(--sr-hover)}.scan-reader__cache-options{display:grid;gap:6px;padding:7px;margin-block-start:4px;border:1px solid var(--sr-line);border-radius:8px}.scan-reader__cache-count{color:var(--sr-muted);font-variant-numeric:tabular-nums}
+      .scan-reader__body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px}
+      .scan-reader__body[data-view=image]{padding:0}
+      .scan-reader__empty{display:grid;justify-items:center;gap:8px;border:1px dashed var(--sr-line);border-radius:12px;padding:28px 12px;color:var(--sr-muted);text-align:center;font-size:12px}.scan-reader__empty strong{font-size:14px;color:var(--sr-fg)}
+      .scan-reader__image-wrap{position:relative;width:100%;margin-inline:auto}.scan-reader__preview{display:block;width:100%;height:auto}
+      .scan-reader__sentence{display:contents}
+      .scan-reader__box{box-sizing:border-box;position:absolute;padding:0;border:1px solid #2e73df99;background:#3578e514;border-radius:4px;cursor:pointer}
+      .scan-reader__image-wrap[data-marks=false] .scan-reader__box{border-color:transparent;background:transparent}
+      .scan-reader__image-wrap .scan-reader__sentence:has(> .scan-reader__box:is(:hover,:focus-visible)) > .scan-reader__box,
+      .scan-reader__image-wrap .scan-reader__box.active{border-color:#2e73df;background:#3578e540;outline:1px solid #2e73df;outline-offset:0}
+      .scan-reader__text{display:grid;gap:6px}.scan-reader__chunk{border:1px solid var(--sr-line);border-radius:8px;padding:9px 10px;background:transparent;color:inherit;font:inherit;line-height:1.55;text-align:start;overflow-wrap:anywhere;cursor:pointer}.scan-reader__chunk:hover,.scan-reader__chunk.active{background:var(--sr-hover)}.scan-reader__chunk.active{border-color:var(--sr-accent)}
+      .scan-reader__history{display:grid;gap:8px}.scan-reader__history-card{min-width:0;border:1px solid var(--sr-line);border-radius:10px;padding:10px;display:grid;gap:7px}.scan-reader__history-card strong{overflow-wrap:anywhere;font-size:14px}.scan-reader__history-meta{color:var(--sr-muted);font-size:12px}.scan-reader__history-card input{box-sizing:border-box;min-width:0;width:100%;padding:6px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit}
+      .scan-reader__history-heading{display:flex;align-items:center;gap:10px;min-width:0}.scan-reader__history-info{min-width:0;display:grid;gap:3px}.scan-reader__thumbnail{box-sizing:border-box;flex:none;width:64px;height:72px;display:grid;place-items:center;padding:3px;border:1px solid var(--sr-line);border-radius:7px;background:var(--sr-hover);color:var(--sr-muted);font:inherit;font-size:11px;cursor:pointer;overflow:hidden}.scan-reader__thumbnail img{display:block;width:100%;height:100%;min-height:0;object-fit:contain}.scan-reader__thumbnail:focus-visible{outline:2px solid var(--sr-accent);outline-offset:2px}.scan-reader__thumbnail:disabled{cursor:default}
+    `;
+
+    function splitText(text) {
+      return text.split(/(?<=[。！？；])|(?<=[.!?;])\s+|\r?\n/).map((part) => part.trim()).filter(Boolean);
+    }
+
+    function hasBox({ x, y, w, h }) {
+      return [x, y, w, h].every(Number.isFinite) && x >= 0 && y >= 0 && x < 1 && y < 1 && w > 0 && h > 0;
+    }
+
+    function sentenceBoxes(item) {
+      return (Array.isArray(item.boxes) ? item.boxes : [item]).filter((box) => box && hasBox(box));
+    }
+
+    const han = /\p{Script=Han}/u;
+    function isMarkedPinyinLine(text) {
+      const normalized = text.normalize('NFD');
+      return /[\u0300\u0301\u0304\u030c]/u.test(normalized) && /^[a-z\u0300\u0301\u0304\u0308\u030c\s.,!?;:'’·，。！？；、-]+$/iu.test(normalized);
+    }
+
+    function spokenText({ text }) {
+      return han.test(text) ? text.split(/\r?\n/).filter((line) => !isMarkedPinyinLine(line)).join('\n').trim() : text;
+    }
+
+    const TAB_ID = '@local/scan-reader/tab';
+    const TAB_KIND = 'scan-reader';
+    const VOICES = [
+      { id: 'zh-CN-XiaoxiaoNeural', label: '晓晓 · 普通话女声' },
+      { id: 'zh-CN-YunxiNeural', label: '云希 · 普通话男声' },
+      { id: 'zh-CN-YunyangNeural', label: '云扬 · 普通话男声' },
+      { id: 'en-US-JennyNeural', label: 'Jenny · 美式英语女声' },
+      { id: 'local', label: '本机语音 · 自动匹配' }
+    ];
+    const VOICE_KEY = 'dsh-scan-reader.voice';
+    const LOCAL_VOICE_PREFIX = 'local:';
+    const RATE_KEY = 'dsh-scan-reader.rate';
+    const AUTO_AUDIO_KEY = 'dsh-scan-reader.auto-audio';
+    const AUDIO_BUDGET = 100 * 1024 * 1024;
+    const AUDIO_CONCURRENCY_KEY = 'dsh-scan-reader.audio-concurrency';
+    const AUDIO_CONCURRENCY_OPTIONS = Array.from({ length: 10 }, (_, i) => i + 1);
+    const DEFAULT_AUDIO_CONCURRENCY = 3;
+    const RATES = [0.5, 0.65, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+
+    function localVoiceOptions(synthesis = window.speechSynthesis) {
+      const options = new Map();
+      for (const voice of synthesis?.getVoices() ?? []) {
+        if (!voice.localService) continue;
+        const id = LOCAL_VOICE_PREFIX + JSON.stringify([voice.voiceURI, voice.name, voice.lang]);
+        options.set(id, { id, label: `${voice.name} · ${voice.lang}`, voice });
+      }
+      return [...options.values()];
+    }
+
+    function initialAudioConcurrency() {
+      try {
+        const saved = Number(window.localStorage.getItem(AUDIO_CONCURRENCY_KEY));
+        if (AUDIO_CONCURRENCY_OPTIONS.includes(saved)) return saved;
+      } catch {}
+      return DEFAULT_AUDIO_CONCURRENCY;
+    }
+
+    function initialRate() {
+      try {
+        const saved = Number(window.localStorage.getItem(RATE_KEY));
+        if (RATES.includes(saved)) return saved;
+      } catch {}
+      return 1;
+    }
+
+    function initialVoice() {
+      try {
+        const saved = window.localStorage.getItem(VOICE_KEY);
+        if (saved?.startsWith(LOCAL_VOICE_PREFIX) || VOICES.some(({ id }) => id === saved)) return saved;
+        if (saved?.startsWith('api:')) return 'local';
+      } catch {}
+      return VOICES[0].id;
+    }
+
+    async function historyRequest(mode, operation, storeName = 'pages') {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('dsh-scan-reader', 2);
+        request.onupgradeneeded = (event) => {
+          if (event.oldVersion < 1) request.result.createObjectStore('pages', { keyPath: 'id' });
+          request.result.createObjectStore('audio', { keyPath: 'id' });
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, mode);
+          const request = operation(tx.objectStore(storeName));
+          tx.oncomplete = () => resolve(request.result);
+          tx.onabort = () => reject(tx.error || request.error || new Error('记录操作未完成'));
+        });
+      } finally { db.close(); }
+    }
+
+    const historyStore = {
+      list: () => historyRequest('readonly', (store) => store.getAll()),
+      save: (page) => historyRequest('readwrite', (store) => store.put(page)),
+      remove: (id) => historyRequest('readwrite', (store) => {
+        store.delete(id);
+        return true;
+      }),
+    };
+
+    const audioKey = (voice, text) => JSON.stringify(['edge', voice, text]);
+    const cacheableTexts = (items) => [...new Set(items.filter((item) => item.kind !== 'pinyin').map(spokenText).filter((text) => /[\p{L}\p{N}]/u.test(text)))];
+    const audioCacheListeners = new Set();
+    let audioCacheRevision = 0;
+    const subscribeAudioCache = (listener) => { audioCacheListeners.add(listener); return () => audioCacheListeners.delete(listener); };
+    const getAudioCacheRevision = () => audioCacheRevision;
+
+    async function countCachedAudio(voice, texts) {
+      if (!texts.length) return 0;
+      const requests = await historyRequest('readonly', (store) => ({ result: texts.map((text) => store.getKey(audioKey(voice, text))) }), 'audio');
+      return requests.filter((request) => request.result !== undefined).length;
+    }
+
+    async function requestAudio(voice, text, signal) {
+      const response = await fetch('/dsh-tts/preview', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: 'edge', voice, text }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(60000)])
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        const detail = String(payload?.error?.message || '');
+        if (response.status === 429 || /\b429\b|rate.?limit|too many requests|限流/i.test(detail)) throw new Error('TTS 请求被限流，可降低并发后重试');
+        if (/circuit open|cooldown/i.test(detail)) throw new Error('TTS 暂时处于冷却期，请稍后重试');
+        if (/nothing to speak/i.test(detail)) throw new Error('TTS 清理后没有可朗读文字');
+        if (/timeout|timed out/i.test(detail)) throw new Error('TTS 合成超时，可降低并发后重试');
+        if (response.status === 401 || response.status === 403) throw new Error(`TTS 接口无访问权限（HTTP ${response.status}）`);
+        if (/noaudio|no audio|no output file|empty audio/i.test(detail)) throw new Error('Edge TTS 没有生成音频');
+        throw new Error(`TTS 接口失败（HTTP ${response.status}）`);
+      }
+      const result = await response.json();
+      if (!result.ok || !/^audio\/(?:mpeg|wav|x-wav|ogg|mp4|aac|webm)$/i.test(result.mime) || !result.audioBase64) throw new Error('TTS 未返回可播放的音频');
+      return new Blob([Uint8Array.from(atob(result.audioBase64), (char) => char.charCodeAt(0))], { type: result.mime });
+    }
+
+    async function cachedAudio(id) {
+      try { return (await historyRequest('readonly', (store) => store.get(id), 'audio'))?.blob; }
+      catch { return undefined; }
+    }
+
+    async function saveAudio(id, blob) {
+      if (blob.size > AUDIO_BUDGET) throw new Error('Audio exceeds storage budget');
+      await historyRequest('readwrite', (store) => {
+        const request = store.getAll();
+        request.onsuccess = () => {
+          const rows = request.result.filter((row) => row.id !== id).sort((a, b) => a.savedAt - b.savedAt);
+          let total = rows.reduce((size, row) => size + row.blob.size, blob.size);
+          for (const row of rows) {
+            if (total <= AUDIO_BUDGET) break;
+            store.delete(row.id);
+            total -= row.blob.size;
+          }
+          store.put({ id, blob, savedAt: Date.now() });
+        };
+        return request;
+      }, 'audio');
+      audioCacheRevision++;
+      for (const listener of audioCacheListeners) listener();
+    }
+
+    function HistoryThumbnail({ image, title, disabled, onOpen }) {
+      const [src, setSrc] = useState(null);
+      useEffect(() => {
+        if (!(image instanceof Blob)) { setSrc(null); return; }
+        const url = URL.createObjectURL(image);
+        setSrc(url);
+        return () => URL.revokeObjectURL(url);
+      }, [image]);
+      return h('button', { type: 'button', className: 'scan-reader__thumbnail', disabled, onClick: onOpen, 'aria-label': `继续点读：${title}` },
+        src ? h('img', { src, alt: '', loading: 'lazy', decoding: 'async', onError: () => setSrc(null) }) : '原图'
+      );
+    }
+
+    function History({ onOpen, button }) {
+      const [pages, setPages] = useState(null);
+      const [notice, setNotice] = useState('');
+      const [edit, setEdit] = useState(null);
+      const [pendingDelete, setPendingDelete] = useState(null);
+      const [working, setWorking] = useState(false);
+      useEffect(() => {
+        let current = true;
+        historyStore.list().then((items) => {
+          if (current) setPages(items.sort((a, b) => b.createdAt - a.createdAt));
+        }, (error) => {
+          if (current) {
+            setNotice(`无法读取本机记录（${error?.name || '存储读取失败'}）。这不表示记录已删除；请先检查浏览器的站点存储设置。`);
+            setPages(null);
+          }
+        });
+        return () => { current = false; };
+      }, []);
+      const update = async (operation, change, message) => {
+        setWorking(true);
+        setNotice('');
+        try { await operation(); setPages(change); setEdit(null); setPendingDelete(null); setNotice(message); }
+        catch { setNotice('未能修改本机记录，请重试。'); }
+        finally { setWorking(false); }
+      };
+      return h('section', { className: 'scan-reader__history', 'aria-label': '学习记录' },
+        h('div', { className: 'scan-reader__history-meta' }, '保存在当前浏览器；清除站点数据后将丢失。'),
+        notice && h('div', { role: 'status' }, notice),
+        pages === null ? h('div', { role: 'status' }, '正在加载记录…') : pages.length === 0
+          ? h('div', { className: 'scan-reader__empty' }, '暂无学习记录。图片或 PDF 页面识别成功后会自动保存。')
+          : pages.map((page) => h('article', { className: 'scan-reader__history-card', key: page.id },
+            h('div', { className: 'scan-reader__history-heading' },
+              h(HistoryThumbnail, { image: page.image, title: page.title, disabled: working, onOpen: () => onOpen(page) }),
+              h('div', { className: 'scan-reader__history-info' },
+                h('strong', null, page.title),
+                h('div', { className: 'scan-reader__history-meta' }, page.kind === 'pdf'
+                  ? `PDF · ${page.total} 页 · 已识别 ${page.recognized.length} 页 · 续读第 ${page.page} 页`
+                  : `${new Date(page.createdAt).toLocaleString()} · ${page.chunks.length} 段`)
+              )
+            ),
+            edit?.id === page.id ? h('form', { className: 'scan-reader__row', onSubmit: (event) => {
+              event.preventDefault();
+              const title = edit.title.trim();
+              if (!title || working) return;
+              const renamed = { ...page, title };
+              update(() => historyStore.save(renamed), (items) => items.map((item) => item.id === page.id ? renamed : item), '已重命名。');
+            } },
+              h('input', { 'aria-label': '记录名称', value: edit.title, maxLength: 120, onChange: (event) => setEdit({ id: page.id, title: event.target.value }) }),
+              button('保存名称', { type: 'submit', disabled: working || !edit.title.trim() }),
+              button('取消', { disabled: working, onClick: () => setEdit(null) })
+            ) : pendingDelete === page.id ? h('div', { className: 'scan-reader__row' },
+              h('span', null, '删除这条记录？原始文件不受影响。'),
+              button('确认删除', { disabled: working, onClick: () => update(() => historyStore.remove(page.id), (items) => items.filter((item) => item.id !== page.id), '已删除。') }),
+              button('取消', { disabled: working, onClick: () => setPendingDelete(null) })
+            ) : h('div', { className: 'scan-reader__row' },
+              button('继续点读', { disabled: working, onClick: () => onOpen(page) }),
+              button('重命名', { disabled: working, onClick: () => { setPendingDelete(null); setEdit({ id: page.id, title: page.title }); } }),
+              button('删除', { disabled: working, onClick: () => { setEdit(null); setPendingDelete(page.id); } })
+            )
+          ))
+      );
+    }
+
+    function ReaderEntry({ wide, openTab }) {
+      return h('div', { className: 'scan-reader-nav' },
+        h('style', null, css),
+        h('button', { type: 'button', className: 'scan-reader__entry', 'data-wide': String(wide), 'aria-label': '点读学习助手', title: '点读学习助手', onClick: () => openTab() },
+          h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+            h('path', { d: 'M2.5 5.5h2l1.2-1.7h4.6l1.2 1.7h2a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z' }),
+            h('circle', { cx: 8, cy: 8.8, r: 2.5 })),
+          wide && h('span', { className: 'scan-reader__entry-label' }, '点读'))
+      );
+    }
+
+    // DSH can unmount the panel when another tab is selected. Keep the current
+    // document in this page's memory, not in the mounted panel or history DB.
+    let reading = {
+      preview: null, chunks: [], status: '上传图片或扫描件开始识别', busy: false,
+      error: false, view: 'image', marks: true, showHistory: false,
+      storageNotice: '', pdf: null, imageRecord: null, focusReading: false, ocrTiming: null, ocrBench: null, textTest: false, historyNotice: ''
+    };
+    let readingScrollTop = 0;
+    const readingListeners = new Set();
+    const subscribeReading = (listener) => {
+      readingListeners.add(listener);
+      return () => readingListeners.delete(listener);
+    };
+    const getReading = () => reading;
+    const changeReading = (key) => (value) => {
+      const next = typeof value === 'function' ? value(reading[key]) : value;
+      if (Object.is(next, reading[key])) return;
+      reading = { ...reading, [key]: next };
+      readingListeners.forEach((listener) => listener());
+    };
+    const setPreview = changeReading('preview');
+    const setChunks = changeReading('chunks');
+    const setStatus = changeReading('status');
+    const setBusy = changeReading('busy');
+    const setError = changeReading('error');
+    const setView = changeReading('view');
+    const setMarks = changeReading('marks');
+    const setShowHistory = changeReading('showHistory');
+    const setStorageNotice = changeReading('storageNotice');
+    const setHistoryNotice = changeReading('historyNotice');
+    const setPdf = changeReading('pdf');
+    const setImageRecord = changeReading('imageRecord');
+    const setFocusReading = changeReading('focusReading');
+    const setOcrTiming = changeReading('ocrTiming');
+    const setOcrBench = changeReading('ocrBench');
+    const setTextTest = changeReading('textTest');
+    const clearReading = (notice = '', scrollTop = 0) => {
+      reading = {
+        preview: null, chunks: [], status: '上传图片或扫描件开始识别', busy: false,
+        error: false, view: 'image', marks: true, showHistory: false,
+        storageNotice: notice, pdf: null, imageRecord: null, focusReading: false, ocrTiming: null, ocrBench: null, textTest: false, historyNotice: ''
+      };
+      readingScrollTop = scrollTop;
+      readingListeners.forEach((listener) => listener());
+    };
+    const seconds = (ms) => (ms / 1000).toFixed(3);
+    const timingLabels = {
+      encode: '浏览器读取并编码图片', requestJson: '打包上传请求', request: '请求发出到收到响应头（含后端）',
+      body: '后端接收请求体', validate: '后端解析和校验请求', attachment: '附件预处理', prepare: '准备模型调用',
+      'first-text': '模型调用到首段文字', 'remaining-stream': '首段文字到输出结束',
+      'stream-no-text': '模型调用（未返回文字）', result: '解析识别结果和坐标', serialize: '后端打包响应',
+      interrupted: '失败前未完成的阶段', host: '后端合计', download: '接收响应体并解析 JSON',
+      publish: '前端处理并提交点读区域', total: '开始识别到提交结果', history: '写入学习记录'
+    };
+
+    function ReaderPanel() {
+      const { preview, chunks, status, busy, error, view, marks, showHistory, storageNotice, pdf, focusReading, ocrTiming, ocrBench, textTest, historyNotice } =
+        React.useSyncExternalStore(subscribeReading, getReading);
+      const [imageUrl, setImageUrl] = useState(null);
+      const image = imageUrl?.preview === preview ? imageUrl?.url : null;
+      const [active, setActive] = useState(-1);
+      const [speaking, setSpeaking] = useState(false);
+      const [autoReading, setAutoReading] = useState(false);
+      const [speechNotice, setSpeechNotice] = useState('');
+      const [voiceId, setVoiceId] = useState(initialVoice);
+      const [localVoices, setLocalVoices] = useState(localVoiceOptions);
+      const [rate, setRate] = useState(initialRate);
+      const [audioConcurrency, setAudioConcurrency] = useState(initialAudioConcurrency);
+      const [autoAudio, setAutoAudio] = useState(() => {
+        try { return window.localStorage.getItem(AUTO_AUDIO_KEY) === 'true'; } catch { return false; }
+      });
+      const [cacheNotice, setCacheNotice] = useState('');
+      const [cacheFailures, setCacheFailures] = useState([]);
+      const [caching, setCaching] = useState(false);
+      const [confirmClear, setConfirmClear] = useState(false);
+      const [audioCount, setAudioCount] = useState(null);
+      const audioRevision = React.useSyncExternalStore(subscribeAudioCache, getAudioCacheRevision);
+      const countableVoice = VOICES.some(({ id }) => id === voiceId && id !== 'local');
+      const audioTotal = countableVoice ? cacheableTexts(chunks).length : 0;
+      useEffect(() => {
+        if (!countableVoice || !audioTotal || showHistory) return;
+        let current = true;
+        let lookup = 0;
+        const refresh = async () => {
+          const pending = ++lookup;
+          let count;
+          try { count = await countCachedAudio(voiceId, cacheableTexts(chunks)); }
+          catch { count = -1; }
+          if (current && pending === lookup) setAudioCount({ chunks, voiceId, count });
+        };
+        void refresh();
+        window.addEventListener('focus', refresh);
+        return () => { current = false; window.removeEventListener('focus', refresh); };
+      }, [chunks, voiceId, countableVoice, audioTotal, showHistory, audioRevision]);
+      const inputRef = useRef(null);
+      const bodyRef = useRef(null);
+      const playbackRef = useRef(null);
+      const autoReadRef = useRef(null);
+      const rateRef = useRef(rate);
+      const cacheRef = useRef(null);
+      const mountedRef = useRef(false);
+      const restoreScroll = () => { if (bodyRef.current) bodyRef.current.scrollTop = readingScrollTop; };
+      const resetScroll = () => { readingScrollTop = 0; restoreScroll(); };
+
+      const releasePlayback = () => {
+        const job = playbackRef.current;
+        if (!job) return;
+        playbackRef.current = null;
+        job.controller.abort();
+        if (job.audio) {
+          job.audio.pause();
+          job.audio.removeAttribute('src');
+          job.audio.load();
+        }
+        if (job.url) URL.revokeObjectURL(job.url);
+        if (job.utterance) window.speechSynthesis?.cancel();
+      };
+      useEffect(() => () => { autoReadRef.current = null; releasePlayback(); }, []);
+      useEffect(() => {
+        mountedRef.current = true;
+        return () => { mountedRef.current = false; cacheRef.current?.abort(); cacheRef.current = null; };
+      }, []);
+      useEffect(() => {
+        if (!preview) { setImageUrl(null); return; }
+        const url = URL.createObjectURL(preview);
+        setImageUrl({ preview, url });
+        return () => URL.revokeObjectURL(url);
+      }, [preview]);
+      React.useLayoutEffect(() => { if ((view === 'text' && !focusReading) || !preview || showHistory) restoreScroll(); }, [preview, view, showHistory, focusReading]);
+      useEffect(() => {
+        const synthesis = window.speechSynthesis;
+        if (!synthesis) return;
+        const refresh = () => setLocalVoices(localVoiceOptions(synthesis));
+        synthesis.addEventListener('voiceschanged', refresh);
+        window.addEventListener('focus', refresh);
+        refresh();
+        return () => {
+          synthesis.removeEventListener('voiceschanged', refresh);
+          window.removeEventListener('focus', refresh);
+        };
+      }, []);
+
+      const speak = async (item, index, sequence = null) => {
+        if (sequence && autoReadRef.current !== sequence) return;
+        if (!sequence) stop();
+        const text = spokenText(item);
+        if (item.kind === 'pinyin') { setSpeechNotice('独立拼音暂不支持准确发音；有对应汉字的注音可直接点原图朗读'); return; }
+        if (!text.trim()) return;
+        const job = { controller: new AbortController() };
+        playbackRef.current = job;
+        setActive(index);
+        setSpeaking(true);
+        const selected = VOICES.find(({ id }) => id === voiceId) || VOICES[0];
+        const specificLocal = voiceId.startsWith(LOCAL_VOICE_PREFIX);
+        const local = specificLocal || voiceId === 'local';
+        const name = selected.label.split(' · ')[0];
+        const announce = (message) => setSpeechNotice(sequence ? `自动朗读 ${sequence.position + 1}/${sequence.items.length} · ${message}` : message);
+        const finish = (message = '') => {
+          if (playbackRef.current !== job) return;
+          if (sequence && !message && autoReadRef.current === sequence) {
+            const next = sequence.items[++sequence.position];
+            if (next) {
+              releasePlayback();
+              void speak(next.item, next.index, sequence);
+              return;
+            }
+            message = '本页朗读完毕。';
+          }
+          stop();
+          setSpeechNotice(message);
+        };
+        if (!local) {
+        announce(`正在准备 Edge TTS「${name}」音频…`);
+        try {
+          const cached = await cachedAudio(audioKey(selected.id, text));
+          if (playbackRef.current !== job) return;
+          const blob = cached || await requestAudio(selected.id, text, job.controller.signal);
+          if (playbackRef.current !== job) return;
+          job.url = URL.createObjectURL(blob);
+          job.audio = new Audio(job.url);
+          job.audio.defaultPlaybackRate = rateRef.current;
+          job.audio.playbackRate = rateRef.current;
+          job.audio.preservesPitch = true;
+          job.audio.onended = () => finish();
+          job.audio.onerror = () => finish(`「${name}」音频播放失败，请再点一次重试。`);
+          await job.audio.play();
+          if (playbackRef.current === job) announce(`正在朗读 · ${cached ? '已缓存' : 'Edge TTS'}「${name}」`);
+          return;
+        } catch (error) {
+          if (playbackRef.current !== job) return;
+          if (job.audio || error?.name === 'NotAllowedError') {
+            finish(`浏览器未能播放「${name}」音频，请再点一次重试。`);
+            return;
+          }
+        }
+        }
+
+        const synthesis = window.speechSynthesis;
+        const language = han.test(text) ? /^(?:zh-(?:CN|Hans(?:-CN)?)|cmn(?:-Hans)?-CN)$/i : /^en(?:-|$)/i;
+        const available = localVoiceOptions(synthesis);
+        const voice = specificLocal
+          ? available.find(({ id }) => id === voiceId)?.voice
+          : available.find(({ voice }) => language.test(voice.lang))?.voice;
+        if (!voice && specificLocal) { finish('已选本机音色暂不可用，选择仍保留。请稍后重试，或在下拉框选其他音色。'); return; }
+        if (!voice) { finish(local ? '没有找到匹配的本机音色，请选择其他音色或安装系统语音。' : `「${name}」暂不可用，且没有找到匹配的本机音色。`); return; }
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+        utterance.rate = rateRef.current;
+        utterance.onend = () => finish();
+        utterance.onerror = () => finish('本机语音未能朗读，请选择其他音色或稍后重试。');
+        job.utterance = utterance;
+        announce(local ? `正在朗读 · ${voice.name}` : `「${name}」暂不可用，改用本机语音。`);
+        try { synthesis.speak(utterance); }
+        catch { finish('本机语音未能朗读，请选择其他音色或稍后重试。'); }
+      };
+
+      const readPage = () => {
+        if (busy || autoReadRef.current) return;
+        const items = chunks.map((item, index) => ({ item, index }))
+          .filter(({ item }) => item.kind !== 'pinyin' && spokenText(item).trim());
+        stop();
+        if (!items.length) { setSpeechNotice('本页没有可朗读的句子。'); return; }
+        const sequence = { items, position: 0 };
+        autoReadRef.current = sequence;
+        setAutoReading(true);
+        void speak(items[0].item, items[0].index, sequence);
+      };
+
+      const loadText = (text, boxes = null) => {
+        const next = Array.isArray(boxes) && boxes.length
+          ? boxes
+          : splitText(text).map((item) => ({ text: item }));
+        setChunks(next);
+        const located = next.some((item) => sentenceBoxes(item).length);
+        setView(located ? 'image' : next.length ? 'text' : 'image');
+        setStatus(next.length ? `已载入 ${next.length} 段 · ${located ? '点原图文字，朗读整句' : '点下方文字朗读'}` : '没有识别到文字，请换一张清晰的图片。');
+        return next;
+      };
+
+      const cancelCache = (notice = '') => {
+        cacheRef.current?.abort();
+        cacheRef.current = null;
+        setCaching(false);
+        setCacheNotice(notice);
+        setCacheFailures([]);
+      };
+
+      const cachePageAudio = async (items, voice) => {
+        const texts = cacheableTexts(items);
+        if (!mountedRef.current) return;
+        cancelCache();
+        if (!texts.length) { setCacheNotice('本页没有可缓存的文字。'); return; }
+        const job = new AbortController();
+        cacheRef.current = job;
+        setCaching(true);
+        let done = 0;
+        const failures = [];
+        let next = 0;
+        const showProgress = () => {
+          if (cacheRef.current === job && !job.signal.aborted) setCacheNotice(`正在缓存音频 ${done + failures.length} / ${texts.length}…`);
+        };
+        const worker = async () => {
+          while (!job.signal.aborted && next < texts.length) {
+            const text = texts[next++];
+            let writing = false;
+            try {
+              const id = audioKey(voice, text);
+              if (!(await cachedAudio(id))) {
+                job.signal.throwIfAborted();
+                const blob = await requestAudio(voice, text, job.signal);
+                job.signal.throwIfAborted();
+                writing = true;
+                await saveAudio(id, blob);
+              }
+              done++;
+            } catch (error) {
+              if (job.signal.aborted) return;
+              const reason = writing ? '浏览器缓存写入失败，请检查站点存储空间'
+                : error?.name === 'TimeoutError' ? '合成请求超时，可降低并发后重试'
+                : error?.name === 'TypeError' ? '无法连接 TTS 接口'
+                : error?.message || '音频合成失败';
+              failures.push({ text, reason });
+            }
+            showProgress();
+          }
+        };
+        showProgress();
+        await Promise.all(Array.from({ length: Math.min(audioConcurrency, texts.length) }, worker));
+        if (cacheRef.current !== job || job.signal.aborted) return;
+        cacheRef.current = null;
+        setCaching(false);
+        setCacheFailures(failures);
+        setCacheNotice(`音频已缓存 ${done} / ${texts.length}${failures.length ? `，${failures.length} 句未缓存` : ''}。`);
+      };
+
+      // OCR, PDF navigation and history all publish the same visible page state.
+      // A cache write or a progress update must not start another batch.
+      useEffect(() => {
+        if (autoAudio && countableVoice && audioTotal && !busy && !showHistory && !cacheRef.current && !(ocrTiming?.file === preview && ocrTiming?.testOnly)) {
+          void cachePageAudio(chunks, voiceId);
+        }
+      }, [autoAudio, countableVoice, audioTotal, busy, showHistory, chunks, voiceId, ocrTiming, preview]);
+
+      const recognize = async (file, pdfPage, mode = getReading().textTest ? 'text' : 'located', benchmarkOnly = false) => {
+        const started = performance.now();
+        const timings = [];
+        const testOnly = benchmarkOnly || mode === 'text';
+        const current = getReading();
+        if (!file || current.busy) return;
+        const previousStatus = current.status;
+        const rerun = !benchmarkOnly && current.preview === file && current.chunks.length > 0;
+        const imageRecord = !pdfPage && current.imageRecord?.image === file ? current.imageRecord : null;
+        let sample = null;
+        let failed = false;
+        let pending = null;
+        const begin = (name) => { pending = [name, performance.now()]; };
+        const end = () => {
+          if (pending) timings.push([pending[0], performance.now() - pending[1]]);
+          pending = null;
+        };
+        setOcrTiming(null);
+        setOcrBench((previous) => previous?.file === file ? { ...previous, [mode]: null } : null);
+        stop();
+        cancelCache();
+        setBusy(true);
+        setError(false);
+        setStorageNotice('');
+        setShowHistory(false);
+        setConfirmClear(false);
+        if (!benchmarkOnly && !rerun) {
+          if (mode === 'text') setFocusReading(false);
+          setView('image');
+          resetScroll();
+          setChunks([]);
+          setPreview(file);
+          if (!imageRecord) setImageRecord(null);
+        }
+        setStatus(mode === 'text' ? '正在测试仅识别文字（不生成坐标）…' : '当前 DSH 大模型正在解析图片…');
+        try {
+          begin('encode');
+          const data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+          end();
+          begin('requestJson');
+          const body = JSON.stringify({ mediaType: file.type, name: file.name, data, mode });
+          end();
+          begin('request');
+          const response = await fetch('/scan-reader/ocr', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body
+          });
+          end();
+          begin('download');
+          for (const metric of (response.headers.get('Server-Timing') || '').split(',')) {
+            const match = /^\s*([a-z-]+);dur=(\d+(?:\.\d+)?)\s*$/.exec(metric);
+            if (match && Object.hasOwn(timingLabels, match[1])) timings.push([match[1], Number(match[2])]);
+          }
+          if (response.status === 401 || response.status === 403) throw new Error('没有权限调用图片解析，请确认已连接到拥有者会话后重试');
+          const result = await response.json().catch(() => {
+            if (response.ok) throw new Error('模型解析接口返回了无效的 JSON');
+            return null;
+          });
+          end();
+          if (!response.ok) throw new Error(result?.error || `模型解析失败（${response.status}）`);
+          if (!result || typeof result.text !== 'string') throw new Error('模型解析接口没有返回有效的识别结果');
+          if (result.mode !== mode && (mode === 'text' || result.mode != null)) throw new Error('当前后端未加载所选测试模式，暂不能对比耗时。');
+          begin('publish');
+          const chunksFromModel = Array.isArray(result.chunks) ? result.chunks.filter((item) => typeof item?.text === 'string' && item.text.trim()) : [];
+          const recognized = chunksFromModel.length ? chunksFromModel : splitText(result.text).map((text) => ({ text }));
+          if (rerun && !recognized.length) throw new Error('没有识别到有效文字。');
+          if (!benchmarkOnly) {
+            if (!recognized.some((item) => sentenceBoxes(item).length)) setFocusReading(false);
+            loadText(result.text, recognized);
+          }
+          end();
+          timings.push(['total', performance.now() - started]);
+          const first = timings.find(([name]) => name === 'first-text')?.[1];
+          const remaining = timings.find(([name]) => name === 'remaining-stream')?.[1];
+          if (result.mode === mode) {
+            sample = { first, modelTotal: Number.isFinite(first + remaining) ? first + remaining : null, total: timings.at(-1)[1], provider: result.provider, model: result.model, reasoningEffort: result.reasoningEffort, count: recognized.length, chars: result.text.length, boxes: recognized.reduce((sum, item) => sum + sentenceBoxes(item).length, 0) };
+          }
+          if (benchmarkOnly) setStatus(previousStatus);
+          if (recognized.length && !testOnly) {
+            const historyStart = performance.now();
+            const recognizedPages = pdfPage ? new Map(pdfPage.recognized).set(pdfPage.page, { image: file, chunks: recognized }) : null;
+            const record = pdfPage ? {
+              kind: 'pdf', id: pdfPage.id, title: pdfPage.title, createdAt: pdfPage.createdAt,
+              file: pdfPage.file, total: pdfPage.total, page: pdfPage.page,
+              image: file, recognized: [...recognizedPages]
+            } : { id: imageRecord?.id ?? crypto.randomUUID(), title: imageRecord?.title ?? (file.name?.slice(0, 120) || '未命名图片'), createdAt: imageRecord?.createdAt ?? Date.now(), image: file, chunks: recognized };
+            if (pdfPage) setPdf({ ...pdfPage, recognized: recognizedPages });
+            try {
+              await historyStore.save(record);
+              if (pdfPage) setPdf({ ...pdfPage, recognized: recognizedPages, isDraft: false });
+              else setImageRecord(record);
+            } catch { setStorageNotice('本次仍可点读，但未能保存到学习记录；请检查浏览器存储空间或站点设置。'); }
+            timings.push(['history', performance.now() - historyStart]);
+          }
+          if (rerun && !testOnly) setStorageNotice((notice) => notice || (pdfPage ? `已重新识别第 ${pdfPage.page} 页。` : '已重新识别当前图片。'));
+        } catch (error) {
+          failed = true;
+          end();
+          timings.push(['total', performance.now() - started]);
+          setError(true);
+          const message = error instanceof Error ? error.message : '模型解析失败。';
+          setStatus(rerun ? `${message} 已保留上次结果。` : message);
+        } finally {
+          if (sample) setOcrBench((previous) => ({ ...(previous?.file === file ? previous : {}), file, [mode]: sample }));
+          if (timings.length) setOcrTiming({ file, timings, mode, failed, testOnly });
+          setBusy(false);
+        }
+      };
+
+      const showPdfPage = async (document, page) => {
+        stop();
+        cancelCache();
+        setBusy(true);
+        setError(false);
+        setStorageNotice('');
+        setStatus(`正在打开 PDF 第 ${page} 页…`);
+        try {
+          const cached = document.recognized.get(page);
+          let preview = cached?.image;
+          let total = document.total;
+          if (!preview) {
+            const response = await fetch(`/scan-reader/pdf-page?page=${page}`, { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: document.file, signal: AbortSignal.timeout(50000) });
+            if (!response.ok) {
+              const result = await response.json().catch(() => ({}));
+              throw new Error(result.error || `无法打开 PDF（${response.status}）`);
+            }
+            total = Number(response.headers.get('x-scan-reader-pages'));
+            if (!Number.isSafeInteger(total) || total < page || !response.headers.get('content-type')?.startsWith('image/jpeg')) throw new Error('PDF 预览接口未返回有效页面，请刷新后重试。');
+            preview = new File([await response.blob()], `${document.file.name} · 第 ${page} 页`, { type: 'image/jpeg' });
+          }
+          setPdf({ ...document, page, total, preview });
+          setImageRecord(null);
+          setPreview(preview);
+          setShowHistory(false);
+          if (cached) loadText('', cached.chunks);
+          else {
+            setChunks([]);
+            setView('image');
+            setStatus('已打开页面。点「识别本页」后即可点读。');
+          }
+          resetScroll();
+        } catch (error) {
+          setError(true);
+          setStatus(error.name === 'TimeoutError' ? '打开 PDF 超时，请重试。' : error.message || '无法打开 PDF。');
+        } finally { setBusy(false); }
+      };
+
+      const onFile = (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file || busy) return;
+        setHistoryNotice('');
+        if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+          if (file.size > 25 * 1024 * 1024) { setError(true); setStatus('PDF 不能超过 25 MB。'); return; }
+          showPdfPage({ file, id: crypto.randomUUID(), title: file.name.slice(0, 120), createdAt: Date.now(), recognized: new Map(), isDraft: true }, 1);
+        } else { setPdf(null); recognize(file, null); }
+      };
+      const pasteImage = (event) => {
+        if (event.defaultPrevented || event.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+        const clipboard = event.clipboardData;
+        const imageFile = Array.from(clipboard?.files ?? []).find(({ type }) => type.startsWith('image/'))
+          || Array.from(clipboard?.items ?? [])
+            .filter(({ kind, type }) => kind === 'file' && type.startsWith('image/'))
+            .map((item) => item.getAsFile()).find(Boolean);
+        if (!imageFile) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (getReading().busy) return;
+        const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[imageFile.type];
+        if (!extension || !imageFile.size) {
+          setSpeechNotice('无法读取剪贴板里的图片，请复制 PNG、JPEG、WebP 或 GIF 图片后再试。');
+          return;
+        }
+        const file = imageFile.name && imageFile.name !== `image.${extension}` ? imageFile
+          : new File([imageFile], `粘贴图片-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.${extension}`, { type: imageFile.type });
+        setPdf(null);
+        recognize(file, null);
+      };
+      const stop = () => { autoReadRef.current = null; releasePlayback(); setAutoReading(false); setSpeaking(false); setActive(-1); setSpeechNotice(''); };
+      const changeVoice = (next) => {
+        stop();
+        cancelCache();
+        setVoiceId(next);
+        try { window.localStorage.setItem(VOICE_KEY, next); } catch {}
+      };
+      const changeRate = (event) => {
+        const next = Number(event.target.value);
+        if (!RATES.includes(next)) return;
+        rateRef.current = next;
+        if (playbackRef.current?.audio) playbackRef.current.audio.playbackRate = next;
+        setRate(next);
+        try { window.localStorage.setItem(RATE_KEY, String(next)); } catch {}
+      };
+      const chooseImage = () => inputRef.current?.click();
+      const returnToStart = () => {
+        if (getReading().busy) return;
+        stop();
+        cancelCache();
+        setConfirmClear(false);
+        if (inputRef.current) inputRef.current.value = '';
+        clearReading();
+      };
+      const switchView = (mode) => { resetScroll(); setView(mode); };
+      const toggleHistory = () => { stop(); cancelCache(); setConfirmClear(false); setHistoryNotice(''); setStorageNotice(''); resetScroll(); setShowHistory(!showHistory); };
+      const dismissClear = () => { stop(); cancelCache(); setConfirmClear(false); };
+      const toggleClearConfirm = () => {
+        stop();
+        setConfirmClear((pending) => {
+          if (!pending) cancelCache();
+          return !pending;
+        });
+      };
+      const clearCurrent = () => {
+        stop();
+        cancelCache();
+        if (inputRef.current) inputRef.current.value = '';
+        const previousPreview = getReading().preview;
+        const previousScrollTop = readingScrollTop;
+        const wasInHistory = showHistory;
+        const id = pdf?.id && !pdf.isDraft ? pdf.id : getReading().imageRecord?.id;
+        setConfirmClear(false);
+        if (!id) return clearReading('当前点读内容已清空；未找到对应当前学习记录。');
+        setBusy(true);
+        setStorageNotice('');
+        setHistoryNotice('');
+        const remove = historyStore.remove(id);
+        if (!remove?.then) {
+          setBusy(false);
+          setStorageNotice('删除学习记录结果未知，请打开「学习记录」确认。');
+          return;
+        }
+        remove.then((result) => {
+          if (wasInHistory) {
+            setBusy(false);
+            setHistoryNotice(result === false ? '未找到这条学习记录，可能已删除。' : '已删除这条学习记录。');
+            return;
+          }
+          if (result === false) {
+            setBusy(false);
+            setStorageNotice('未找到这条学习记录；当前点读内容已保留，可点「学习记录」确认。');
+            return;
+          }
+          if (getReading().preview === previousPreview) return clearReading('', previousScrollTop);
+          setBusy(false);
+          setStorageNotice('这条学习记录已删除，当前点读内容已保留。');
+        }, () => {
+          setBusy(false);
+          setConfirmClear(false);
+          setStorageNotice('删除学习记录失败，当前点读内容已保留，请重试。');
+        });
+      };
+      const openPage = (page) => {
+        setConfirmClear(false);
+        setHistoryNotice('');
+        if (page.kind === 'pdf') {
+          showPdfPage({ file: page.file, id: page.id, title: page.title, createdAt: page.createdAt, total: page.total, recognized: new Map(page.recognized), isDraft: false }, page.page);
+          return;
+        }
+        stop();
+        cancelCache();
+        setPdf(null);
+        setImageRecord(page);
+        setError(false);
+        setStorageNotice('');
+        setPreview(page.image);
+        loadText('', page.chunks);
+        setShowHistory(false);
+        resetScroll();
+      };
+      const located = chunks.some((item) => sentenceBoxes(item).length > 0);
+      const currentVoice = [...VOICES, ...localVoices].find(({ id }) => id === voiceId);
+      const button = (label, props) => h('button', { type: 'button', className: 'scan-reader__button', ...props }, label);
+      const voiceButton = ({ id, label }) => button(label, { key: id, 'aria-pressed': voiceId === id, onClick: () => changeVoice(id) });
+      const currentCount = audioCount?.chunks === chunks && audioCount.voiceId === voiceId ? audioCount.count : null;
+      const cacheSummary = !countableVoice ? '本机语音无需缓存' : !audioTotal ? (autoAudio ? '自动' : '')
+        : currentCount === -1 ? '无法读取缓存' : currentCount === null ? `已缓存 — / ${audioTotal}` : `已缓存 ${currentCount} / ${audioTotal}${caching ? '（缓存中）' : ''}`;
+      const stopCacheButton = () => button('停止缓存', { onClick: () => cancelCache('已停止，已缓存的音频会保留。') });
+      const offerCacheRetry = chunks.length > 0 && VOICES.some(({ id }) => id === voiceId && id !== 'local');
+      const cacheAction = () => caching ? stopCacheButton() : offerCacheRetry && button('补缓存', {
+        disabled: busy,
+        title: '只为当前页、当前音色补齐缺失的音频，不会播放',
+        onClick: () => {
+          if (!cacheRef.current && !getReading().busy) void cachePageAudio(getReading().chunks, voiceId);
+        }
+      });
+      const speechStatus = !showHistory && h('div', { className: 'scan-reader__status scan-reader__speech-status', role: 'status', title: speechNotice || undefined }, speechNotice);
+      const pageControls = pdf && h('div', { className: 'scan-reader__row', role: 'group', 'aria-label': 'PDF 翻页' },
+        button('上一页', { disabled: busy || pdf.page <= 1, onClick: () => showPdfPage(pdf, pdf.page - 1) }),
+        h('span', { className: 'scan-reader__page-number' }, `${pdf.page} / ${pdf.total} 页`),
+        button('下一页', { disabled: busy || pdf.page >= pdf.total, onClick: () => showPdfPage(pdf, pdf.page + 1) }),
+        button(chunks.length ? '重新识别本页' : '识别本页', { disabled: busy, onClick: () => recognize(pdf.preview, pdf, chunks.length ? 'located' : undefined) })
+      );
+      const rerunCurrent = () => {
+        if (!preview || busy) return;
+        recognize(preview, null, 'located');
+      };
+      const bench = ocrBench?.file === preview ? ocrBench : null;
+      const paired = bench?.located && bench?.text;
+      const comparable = paired && ['provider', 'model', 'reasoningEffort'].every((key) => bench.located[key] === bench.text[key]) && bench.located.boxes > 0 && bench.text.count > 0 && Number.isFinite(bench.located.modelTotal) && Number.isFinite(bench.text.modelTotal);
+      const delta = (ms) => `${ms >= 0 ? '+' : '−'}${seconds(Math.abs(ms))} 秒`;
+      const duration = (ms) => Number.isFinite(ms) ? `${seconds(ms)} 秒` : '无数据';
+
+      return h('div', { className: 'scan-reader__panel', onPaste: pasteImage },
+        h('style', null, css),
+        h('div', { className: 'scan-reader__head' },
+          h('input', { ref: inputRef, type: 'file', accept: 'application/pdf,.pdf,image/jpeg,image/png,image/webp,image/gif', hidden: true, disabled: busy, onChange: onFile }),
+          h('div', { className: focusReading ? 'scan-reader__speech-row' : undefined }, h('div', { className: 'scan-reader__row' },
+            !focusReading && h('div', { className: 'scan-reader__title' }, '点读学习助手'),
+            (!focusReading || showHistory) && button(showHistory ? '返回点读' : '学习记录', { onClick: toggleHistory, disabled: busy }),
+             !focusReading && !showHistory && preview && button('返回开始页', { onClick: returnToStart, disabled: busy }),
+            !showHistory && !pdf && preview && button('重新识别', { onClick: rerunCurrent, disabled: busy }),
+            !showHistory && (preview || chunks.length > 0 || status !== '上传图片或扫描件开始识别') && button('删除当前记录', { onClick: toggleClearConfirm, disabled: busy, 'aria-expanded': confirmClear }),
+              !showHistory && preview && (focusReading || view !== 'text') && button(focusReading ? '退出专注' : '专注阅读', { disabled: busy, onClick: () => setFocusReading((current) => !current) }),
+             !showHistory && chunks.length > 0 && button(autoReading ? '自动朗读中' : '自动朗读', { onClick: readPage, disabled: busy || autoReading, title: '按顺序朗读当前页，不自动翻页' }),
+            !showHistory && (preview || chunks.length > 0) && button('停止朗读', { onClick: stop, disabled: !speaking }),
+             focusReading && !showHistory && pageControls,
+              focusReading && !showHistory && cacheAction()
+          ), focusReading && speechStatus),
+          !showHistory && !focusReading && h('div', { className: 'scan-reader__speech-row' }, h('div', { className: 'scan-reader__row' },
+            h('details', { className: 'scan-reader__voices' },
+              h('summary', null, `朗读音色：${currentVoice?.label || '已选本机音色暂不可用'}`),
+              h('div', { className: 'scan-reader__voice-groups' },
+                h('details', null, h('summary', null, 'Edge'), h('div', { className: 'scan-reader__voice-list' }, VOICES.filter(({ id }) => id !== 'local').map(voiceButton))),
+                h('details', null, h('summary', null, '本机语音（离线）'), h('div', { className: 'scan-reader__voice-list' }, [VOICES.find(({ id }) => id === 'local'), ...localVoices].map(voiceButton)))
+              )
+            ),
+            h('label', { className: 'scan-reader__row scan-reader__status' }, '语速',
+              h('select', { className: 'scan-reader__button', value: rate, onChange: changeRate },
+                RATES.map((speed) => h('option', { key: speed, value: speed }, speed === 1 ? '1× 标准' : `${speed}×`))
+              )
+            ),
+            h('details', { className: 'scan-reader__cache' },
+              h('summary', { title: cacheNotice || undefined }, '音频缓存', cacheSummary && h('span', { className: 'scan-reader__cache-count', role: 'status' }, ` · ${cacheSummary}`)),
+              h('div', { className: 'scan-reader__cache-options' },
+              h('label', { className: 'scan-reader__row scan-reader__status', title: '仅支持 Edge 音色。开启后会主动发起合成请求，可能消耗服务额度。' },
+              h('input', { type: 'checkbox', checked: autoAudio, disabled: busy || voiceId === 'local' || voiceId.startsWith(LOCAL_VOICE_PREFIX), onChange: (event) => {
+                const enabled = event.target.checked;
+                setAutoAudio(enabled);
+                if (!enabled) cancelCache();
+                try { window.localStorage.setItem(AUTO_AUDIO_KEY, String(enabled)); } catch {}
+              } }), '识别后自动缓存音频'
+            ),
+            h('label', { className: 'scan-reader__row scan-reader__status', title: '下次缓存任务生效；并发过高可能被服务限流。' }, '缓存并发',
+              h('select', { className: 'scan-reader__button', value: audioConcurrency, onChange: (event) => {
+                const next = Number(event.target.value);
+                if (!AUDIO_CONCURRENCY_OPTIONS.includes(next)) return;
+                setAudioConcurrency(next);
+                try { window.localStorage.setItem(AUDIO_CONCURRENCY_KEY, String(next)); } catch {}
+              } }, AUDIO_CONCURRENCY_OPTIONS.map((count) => h('option', { key: count, value: count }, count === DEFAULT_AUDIO_CONCURRENCY ? '3（默认）' : String(count))))
+              ),
+               cacheNotice && h('div', { className: 'scan-reader__status' }, cacheNotice),
+               cacheFailures.length > 0 && h('ul', { className: 'scan-reader__status', 'aria-label': '未缓存原因' }, cacheFailures.map(({ text, reason }) =>
+                 h('li', { key: text }, `「${text.length > 45 ? text.slice(0, 45) + '…' : text}」：${reason}`)))
+              )
+            ),
+            cacheAction()
+          ), speechStatus),
+          !showHistory && historyNotice && h('div', { className: 'scan-reader__status', role: 'status' }, historyNotice),
+          !showHistory && confirmClear && (preview || chunks.length > 0 || status !== '上传图片或扫描件开始识别') && h('div', { className: 'scan-reader__status', role: 'group', 'aria-label': '删除当前学习记录' },
+            h('div', { className: 'scan-reader__row' },
+              h('span', null, `${pdf?.id && !pdf.isDraft ? '删除这份 PDF 的学习记录（含全部已识别页）' : '删除当前学习记录'}？删除后会清空当前点读内容，其他学习记录和已缓存音频不受影响。`),
+              button('确认删除', { onClick: clearCurrent }),
+              button('取消', { onClick: dismissClear })
+            )
+          ),
+          !showHistory && (!image || busy || error || !chunks.length) && h('div', { className: 'scan-reader__status', role: 'status', 'data-tone': error ? 'error' : undefined }, status),
+           !showHistory && storageNotice && h('div', { className: 'scan-reader__status', role: 'status' }, storageNotice),
+           !showHistory && !focusReading && h('details', { className: 'scan-reader__status' },
+             h('summary', null, `图片识别测速${textTest ? ' · 仅文字已开启' : ''}`),
+             h('div', { style: { maxHeight: 'min(175px, 24vh)', overflowY: 'auto' } },
+             h('label', { className: 'scan-reader__row' }, h('input', { type: 'checkbox', checked: textTest, disabled: busy, onChange: (event) => setTextTest(event.target.checked) }), '仅文字测试（不生成坐标、不保存）'),
+             preview && h('div', { className: 'scan-reader__row' },
+               button('对当前图只认文字', { disabled: busy, onClick: () => recognize(preview, pdf, 'text', true) }),
+               button('对当前图重跑文字＋坐标', { disabled: busy, onClick: () => recognize(preview, pdf, 'located', true) })),
+             bench && ['text', 'located'].filter((mode) => bench[mode]).map((mode) => {
+               const { first, modelTotal, total, provider, model, reasoningEffort, count, chars, boxes } = bench[mode];
+               return h('div', { key: mode }, `${mode === 'text' ? '仅文字' : '文字＋坐标'}：模型调用到首段 ${duration(first)}，模型合计 ${duration(modelTotal)}，端到端 ${duration(total)}；${count} 段 / ${chars} 字符 / ${boxes} 个框；${provider}/${model}${reasoningEffort ? ` · ${reasoningEffort}` : ''}`);
+             }),
+             paired && h('div', null, comparable ? `文字＋坐标减去仅文字：首段 ${delta(bench.located.first - bench.text.first)}，模型合计 ${delta(bench.located.modelTotal - bench.text.modelTotal)}，端到端 ${delta(bench.located.total - bench.text.total)}（单次对照）${bench.located.chars !== bench.text.chars ? '；两组转录字符数不一致' : ''}` : '模型配置不匹配，或缺少有效识别结果、定位框或计时，不能直接对比。'))
+           ),
+           !showHistory && !focusReading && ocrTiming?.file === preview && h('details', { className: 'scan-reader__status' },
+             h('summary', null, `图片解析耗时${ocrTiming.failed ? '（失败前）' : ''} · ${(ocrTiming.timings.find(([name]) => name === 'total')[1] / 1000).toFixed(3)} 秒`),
+             h('ul', { style: { maxHeight: 'min(150px, 22vh)', overflowY: 'auto', marginBlock: '4px' } },
+               ocrTiming.timings.filter(([name]) => ['encode', 'requestJson', 'request', 'download', 'publish', 'history'].includes(name)).map(([name, ms]) => h('li', { key: name },
+                 `${name === 'history' ? '另计：' : ''}${timingLabels[name]}：${(ms / 1000).toFixed(3)} 秒`,
+                 name === 'request' && h('ul', null, ocrTiming.timings.filter(([key]) => !['encode', 'requestJson', 'request', 'download', 'publish', 'total', 'history'].includes(key)).map(([key, duration]) =>
+                   h('li', { key }, `${timingLabels[key]}：${(duration / 1000).toFixed(3)} 秒`)))
+               ))
+             )
+           ),
+          !showHistory && !focusReading && h('div', { className: 'scan-reader__toolbar' },
+          pageControls,
+          chunks.length > 0 && h('div', { className: 'scan-reader__row', role: 'group', 'aria-label': '点读视图' },
+            image && button('原图', { 'aria-pressed': view === 'image', onClick: () => switchView('image') }),
+            button(`识别文字（${chunks.length}）`, { 'aria-pressed': view === 'text', onClick: () => switchView('text') }),
+            view === 'image' && located && button('定位框', { 'aria-pressed': marks, onClick: () => setMarks((value) => !value) })
+          ))
+        ),
+        h('div', { className: 'scan-reader__body', ref: bodyRef, tabIndex: 0, 'aria-label': '点读内容，可粘贴图片',
+          onPointerDown: (event) => {
+            if (event.button === 0 && !event.target.closest?.('button, input, select, textarea, a, summary')) event.currentTarget.focus({ preventScroll: true });
+          },
+          onScroll: (event) => { if (image || !preview || (view === 'text' && !focusReading) || showHistory) readingScrollTop = event.currentTarget.scrollTop; }, 'data-view': !showHistory && image ? (focusReading ? 'image' : view) : undefined },
+          showHistory ? h(History, { onOpen: openPage, button }) : h(React.Fragment, null,
+           !preview && !chunks.length && h('div', { className: 'scan-reader__empty' },
+            h('strong', null, '上传一页，点一句读一句'),
+             h('span', null, '可选择图片或 25 MB 以内的 PDF，也可以点击此处后按 ⌘V（Windows：Ctrl+V）粘贴截图。'),
+            button('选择图片或 PDF', { onClick: chooseImage, disabled: busy })
+          ),
+           !focusReading && view === 'text' && chunks.length > 0 && h('div', { className: 'scan-reader__text', 'aria-label': '可点读文字' },
+            chunks.map((item, index) => h('button', { type: 'button', key: index, className: `scan-reader__chunk${active === index ? ' active' : ''}`, onClick: () => speak(item, index) }, item.text))
+          ),
+           (focusReading || view === 'image') && image && h('div', { className: 'scan-reader__image-wrap', 'data-marks': marks },
+             h('img', { className: 'scan-reader__preview', src: image, alt: '待识别页面预览', onLoad: restoreScroll }),
+            chunks.map((item, index) => h('div', { className: 'scan-reader__sentence', key: index },
+              sentenceBoxes(item).map(({ x, y, w, h: height }, boxIndex) =>
+              h('button', {
+                key: `box-${index}-${boxIndex}`,
+                className: `scan-reader__box${active === index ? ' active' : ''}`,
+                style: { left: `${x * 100}%`, top: `${y * 100}%`, width: `${Math.min(1 - x, w) * 100}%`, height: `${Math.min(1 - y, height) * 100}%` },
+                title: item.text,
+                'aria-label': `朗读：${item.text}`,
+                onClick: () => speak(item, index)
+              }, '')
+            )))
+          )
+          )
+        )
+      );
+    }
+
+    return {
+      inject: ['slots', 'sidebarRightTabs', 'sidebarRight'],
+      apply(ctx) {
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name: 'sidebar.footer.action', id: 'scan-reader', order: 40, label: '点读', inject: () => ({ openTab: () => ctx.sidebarRight.openTab(TAB_KIND) }) }, ReaderEntry));
+        ctx.sidebarRightTabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '点读学习助手', guide: [{ id: 'scan-reader', order: 50, title: () => '点读学习助手', description: () => '上传图片或扫描件，点击文字即可朗读' }] });
+        ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, ReaderPanel));
+        ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: TAB_ID }, () => '点读学习助手'));
+      }
+    };
+  },
+});
