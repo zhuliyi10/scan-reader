@@ -7,12 +7,6 @@ window.__ModuleLoader__.load({
 
     const css = `
       .scan-reader-nav,.scan-reader__panel{--sr-bg:var(--dsw-alias-bg-base,Canvas);--sr-fg:var(--dsw-alias-label-primary,CanvasText);--sr-muted:var(--dsw-alias-label-secondary,GrayText);--sr-line:var(--dsw-alias-border-l2,#8895a866);--sr-hover:var(--dsw-alias-interactive-bg-hover,#8895a822);--sr-accent:var(--dsw-alias-state-business-primary,#2468cd);color:var(--sr-fg);font:inherit}
-      .scan-reader__entry{box-sizing:border-box;display:flex;align-items:center;gap:var(--dsh-sidebar-label-gap,6px);width:100%;min-height:32px;margin:0;padding:5px 9px;border:0;border-radius:var(--dsw-radius-md,8px);background:transparent;color:var(--dsw-alias-label-primary,CanvasText);font:inherit;font-size:13px;line-height:22px;text-align:left;cursor:pointer}
-      .scan-reader__entry[data-wide=false]{width:36px;height:36px;padding:0;justify-content:center}
-      .scan-reader__entry:hover{background:var(--dsw-alias-interactive-bg-hover,#8895a822)}
-      .scan-reader__entry:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2468cd);outline-offset:-2px}
-      .scan-reader__entry svg{display:block;flex:none}
-      .scan-reader__entry-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .scan-reader__button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;border:1px solid var(--sr-line);border-radius:8px;padding:4px 10px;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}
       .scan-reader__button:hover,.scan-reader__button[aria-pressed=true]{background:var(--sr-hover)}
       .scan-reader__button:disabled{opacity:.55;cursor:default}
@@ -284,19 +278,27 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function ReaderEntry({ wide, openTab }) {
-      return h('div', { className: 'scan-reader-nav' },
-        h('style', null, css),
-        h('button', { type: 'button', className: 'scan-reader__entry', 'data-wide': String(wide), 'aria-label': '点读学习助手', title: '点读学习助手', onClick: () => openTab() },
-          h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-            h('path', { d: 'M2.5 5.5h2l1.2-1.7h4.6l1.2 1.7h2a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z' }),
-            h('circle', { cx: 8, cy: 8.8, r: 2.5 })),
-          wide && h('span', { className: 'scan-reader__entry-label' }, '点读'))
-      );
+    function ReaderIcon({ size = 16 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 36 36', xmlns: 'http://www.w3.org/2000/svg', 'aria-hidden': true },
+        h('rect', { x: 5, y: 4, width: 20, height: 26, rx: 4, fill: '#eaf2ff', stroke: '#3578e5', strokeWidth: 2 }),
+        h('path', { d: 'M10 11h10M10 16h10M10 21h7', stroke: '#3578e5', strokeWidth: 2, strokeLinecap: 'round' }),
+        h('circle', { cx: 26, cy: 25, r: 7, fill: '#3578e5' }),
+        h('path', { d: 'M23 25h6M26 22v6', stroke: '#fff', strokeWidth: 1.8, strokeLinecap: 'round' }));
     }
 
-    // DSH can unmount the panel when another tab is selected. Keep the current
-    // document in this page's memory, not in the mounted panel or history DB.
+    // Selecting a global panel swaps the main column. This launcher returns the
+    // main column to the conversation and then opens the reader tab in the right
+    // sidebar, so the plugin-list entry behaves like the old footer one.
+    function ReaderLauncher({ closeLauncher, openReaderWhenReady }) {
+      React.useLayoutEffect(() => {
+        closeLauncher();
+        openReaderWhenReady();
+      }, []);
+      return null;
+    }
+
+    // DSH can unmount the panel when another global panel is selected. Keep the
+    // current document in this page's memory, not in the mounted panel or history DB.
     let reading = {
       preview: null, chunks: [], status: '上传图片或扫描件开始识别', busy: false,
       error: false, view: 'image', marks: true, showHistory: false,
@@ -1037,9 +1039,30 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'sidebarRightTabs', 'sidebarRight'],
+      inject: ['slots', 'sidebarRightTabs', 'sidebarRight', 'layout'],
       apply(ctx) {
-        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name: 'sidebar.footer.action', id: 'scan-reader', order: 40, label: '点读', inject: () => ({ openTab: () => ctx.sidebarRight.openTab(TAB_KIND) }) }, ReaderEntry));
+        // The right sidebar is session-scoped: openTab() throws while the main
+        // column shows a global panel and no Session surface is on screen.
+        // Wait for the conversation to come back, then open the reader tab.
+        const openReaderWhenReady = () => {
+          let attempts = 0;
+          const tryOpen = () => {
+            if (ctx.sidebarRight.mounted.getSnapshot() !== undefined) {
+              try { ctx.sidebarRight.openTab(TAB_KIND); return; } catch (_) {}
+            }
+            if (attempts++ < 60) setTimeout(tryOpen, 50);
+          };
+          setTimeout(tryOpen, 0);
+        };
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: 'scan-reader', order: 50, label: '点读学习助手' }, ReaderIcon));
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: 'scan-reader',
+          inject: () => ({
+            openReaderWhenReady,
+            closeLauncher: () => ctx.layout.selectPanel(null)
+          })
+        }, ReaderLauncher));
         ctx.sidebarRightTabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '点读学习助手', guide: [{ id: 'scan-reader', order: 50, title: () => '点读学习助手', description: () => '上传图片或扫描件，点击文字即可朗读' }] });
         ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, ReaderPanel));
         ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: TAB_ID }, () => '点读学习助手'));

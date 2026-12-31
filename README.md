@@ -52,7 +52,7 @@ sudo apt-get install poppler-utils
    - Git 仓库地址：`https://github.com/zhuliyi10/scan-reader`
    - 或本机目录的绝对路径，例如 `/Users/leon/AILearn/scan-reader`
 4. 点击 **Install** 安装。安装完成后如出现 **Enable now**，点击启用；否则在插件列表中找到「点读学习助手」并开启。
-5. 刷新页面。左侧边栏底部出现「点读」按钮即表示安装成功。
+5. 刷新页面。左侧边栏的插件列表（「插件」「插件市场」等入口所在分组）中出现「点读学习助手」即表示安装成功。
 
 ### 方式二：克隆源码后本地安装
 
@@ -74,11 +74,11 @@ dsh plugin --profile web add github:zhuliyi10/scan-reader
 
 ## 使用说明
 
-### 1. 打开点读面板
+### 1. 打开点读页面
 
-在 DSH Web 左侧边栏底部点击 **点读**，右侧会打开「点读学习助手」面板。
+在左侧边栏的插件列表（「插件」「插件市场」「自动化任务」等入口所在分组）中点击 **点读学习助手**，右侧边栏会打开点读页签，主内容区仍停留在当前对话。
 
-<img src="docs/screenshot-entry.jpg" alt="DSH 左侧边栏底部的「点读」入口" width="320">
+<img src="docs/screenshot-entry.jpg" alt="DSH 左侧边栏插件列表中的「点读学习助手」入口" width="320">
 
 ### 2. 上传页面
 
@@ -140,7 +140,7 @@ dsh plugin --profile web add github:zhuliyi10/scan-reader
 
 ## 常见问题
 
-**左侧边栏没有「点读」按钮？**
+**插件列表里没有「点读学习助手」？**
 确认 **Plugins** 中「点读学习助手」已启用，然后刷新页面；仍不出现时重启 DSH。另请确认 DSH 版本满足 `^0.4.0-rc.1`。
 
 **识别失败或没有返回文字？**
@@ -171,7 +171,7 @@ dsh plugin --profile web add github:zhuliyi10/scan-reader
 | 文件/目录 | 说明 |
 | --- | --- |
 | `index.js` | Host 插件：注册 `/scan-reader/ocr`（调用 DSH 默认模型做 OCR）和 `/scan-reader/pdf-page`（用 Poppler 渲染 PDF 页面） |
-| `client.js` | Web 端界面：侧边栏「点读」入口、点读面板、学习记录和音频缓存 |
+| `client.js` | Web 端界面：插件列表「点读学习助手」入口、点读页面、学习记录和音频缓存 |
 | `cordis.patch.yml` | Bundle 补丁，插入 `scan-reader` 插件行 |
 | `package.json` | 插件清单、DSH 版本要求、导出与打包文件 |
 | `locale/` | 中英文标题和描述 |
