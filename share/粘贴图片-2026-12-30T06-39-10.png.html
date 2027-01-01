@@ -68,6 +68,25 @@
         }
         return urls.get(text);
       };
+      // WeChat's WKWebView and iOS Safari ignore HTMLMediaElement.playbackRate,
+      // so non-1x rates go through Web Audio, whose source node rate is honored.
+      let context = null;
+      let source = null;
+      const buffers = new Map();
+      const ensureContext = () => {
+        if (!context) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) context = new AudioContext();
+        }
+        if (context?.state === 'suspended') context.resume().catch(() => {});
+        return context;
+      };
+      const bufferFor = (text) => {
+        if (buffers.has(text)) return Promise.resolve(buffers.get(text));
+        return fetch(trackUrl(text)).then((response) => response.arrayBuffer())
+          .then((arrayBuffer) => context.decodeAudioData(arrayBuffer))
+          .then((buffer) => { buffers.set(text, buffer); return buffer; });
+      };
       const setActive = (index) => {
         active = index;
         for (const element of document.querySelectorAll('.sr-active')) element.classList.remove('sr-active');
@@ -76,6 +95,7 @@
       const stop = () => {
         job++;
         sequence = null;
+        if (source) { try { source.onended = null; source.stop(); } catch {} source = null; }
         audio.pause();
         window.speechSynthesis?.cancel();
         document.getElementById('sr-auto').disabled = false;
@@ -100,6 +120,24 @@
         setActive(index);
         audio.playbackRate = rate;
         if (data.audio[item.speak]) {
+          if (rate !== 1 && ensureContext()) {
+            bufferFor(item.speak).then((buffer) => {
+              if (ticket !== job) return;
+              source = context.createBufferSource();
+              source.buffer = buffer;
+              source.playbackRate.value = rate;
+              source.connect(context.destination);
+              source.onended = () => { if (ticket !== job) return; source = null; finish(); };
+              source.start();
+            }).catch(() => {
+              if (ticket !== job) return;
+              audio.src = trackUrl(item.speak);
+              audio.onended = () => finish();
+              audio.onerror = () => finish('音频播放失败，请再点一次。');
+              audio.play().catch(() => finish('浏览器未能播放音频，请再点一次。'));
+            });
+            return;
+          }
           audio.src = trackUrl(item.speak);
           audio.onended = () => finish();
           audio.onerror = () => finish('音频播放失败，请再点一次。');
