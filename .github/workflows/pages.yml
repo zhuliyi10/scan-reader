@@ -1,10 +1,10 @@
 name: Publish share pages
 
-# Publishes the reader pages exported with "导出分享页" so a link can be
-# opened in WeChat. scripts/share.sh pushes share/ to the pages branch.
+# Publishes the reader pages shared from the plugin ("分享") or by
+# scripts/share.sh so a link can be opened in WeChat. Any branch that
+# receives a share/ file is published from that branch.
 on:
   push:
-    branches: [pages]
     paths: ['share/**']
   workflow_dispatch:
 
@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: pages
+          ref: ${{ github.ref_name }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

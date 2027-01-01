@@ -3,6 +3,9 @@ import { execFile } from 'node:child_process';
 /** Host half: same-origin PDF rendering and OCR backed by DSH's configured model. */
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
 const ROUTE = '/scan-reader/ocr';
+const GITHUB_API = 'https://api.github.com';
+const GITHUB_RELAY_BODY_BYTES = 30 * 1024 * 1024;
+const GITHUB_PATH = /^\/[A-Za-z0-9._~%!$&'()*+,;=:@/?-]+$/;
 export const inject = ['webServer', 'attachments', 'llm', 'agentDefaultModel'];
 
 function normalizeSentence(item) {
@@ -200,4 +203,61 @@ export function apply(ctx) {
       }
     }
   }), 'scan-reader: model OCR route');
+
+  // The web page runs under CSP connect-src 'self', so the browser cannot call
+  // api.github.com directly. This relay forwards the share page uploads from
+  // the owner's browser to GitHub; the token is passed through per request and
+  // never stored.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: '/scan-reader/github', auth: 'required',
+    async handler(req, res, peer) {
+      if (peer?.principal?.kind !== 'owner') return sendJson(res, 403, { error: 'owner access required' });
+      if (req.method !== 'POST') { res.setHeader('allow', 'POST'); return sendJson(res, 405, { error: 'POST required' }); }
+      let body = null;
+      try {
+        const raw = await readBody(req, GITHUB_RELAY_BODY_BYTES);
+        if (raw === null) return sendJson(res, 413, { error: '分享页过大，请减少页面内容后重试' });
+        body = JSON.parse(raw.toString('utf8'));
+      } catch (_) { return sendJson(res, 400, { error: '无效的转发请求' }); }
+      const method = typeof body?.method === 'string' ? body.method : 'GET';
+      const path = body?.path;
+      const token = body?.token;
+      const payload = body?.body;
+      if (!['GET', 'PUT', 'POST', 'DELETE'].includes(method)) return sendJson(res, 400, { error: '不支持的转发方法' });
+      if (typeof path !== 'string' || path.length === 0 || path.length > 2048 || path.includes('..') || !GITHUB_PATH.test(path)) return sendJson(res, 400, { error: '无效的转发路径' });
+      if (typeof token !== 'string' || token.length === 0 || token.length > 200) return sendJson(res, 400, { error: '请在分享设置中填写 GitHub Token' });
+      const hasPayload = payload !== undefined && payload !== null;
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      res.once('close', abort);
+      const timer = setTimeout(abort, 120000);
+      try {
+        const upstream = await fetch(`${GITHUB_API}${path}`, {
+          method,
+          headers: {
+            authorization: `Bearer ${token}`,
+            accept: 'application/vnd.github+json',
+            'x-github-api-version': '2022-11-28',
+            'user-agent': 'dsh-scan-reader',
+            ...(hasPayload ? { 'content-type': 'application/json' } : {})
+          },
+          ...(hasPayload ? { body: typeof payload === 'string' ? payload : JSON.stringify(payload) } : {}),
+          signal: controller.signal
+        });
+        const text = await upstream.text();
+        res.statusCode = upstream.status;
+        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.setHeader('cache-control', 'no-store');
+        if (upstream.status === 204) return res.end();
+        res.end(text || 'null');
+      } catch (error) {
+        if (res.destroyed) return;
+        if (error?.name === 'TimeoutError') return sendJson(res, 504, { error: '连接 GitHub 超时，请稍后重试' });
+        sendJson(res, 502, { error: '无法连接 GitHub，请检查 DSH 主机的网络' });
+      } finally {
+        clearTimeout(timer);
+        res.off('close', abort);
+      }
+    }
+  }), 'scan-reader: GitHub relay route');
 }

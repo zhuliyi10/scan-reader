@@ -14,7 +14,7 @@
 - 学习记录保存在当前浏览器，可继续点读、重命名、删除
 - 音频缓存：已合成的句子可离线复用，支持手动补缓存和自动缓存
 - 提供「专注阅读」模式，隐藏大部分操作控件
-- 可把当前页导出成一个自带音频的 HTML 文件，放到静态托管（如 GitHub Pages）后，把链接发到微信即可点读
+- 一键把当前页分享到 GitHub Pages 并生成链接，在微信或浏览器中打开即可点读
 
 ## 环境要求
 
@@ -157,39 +157,35 @@ npm publish                    # 按 package.json 的 name=dsh-scan-reader 发�
 - **Edge TTS**：会把待朗读的句子文本发送给 DSH 的 TTS 服务/Edge 在线语音；本机语音在浏览器内完成，不经过该服务。
 - **学习记录和音频缓存**：保存在当前浏览器本地（IndexedDB / localStorage），插件本身不提供云端存储。
 - 插件的 OCR 与 PDF 路由是同源接口，并要求 DSH 拥有者权限。请勿在不可信或共享的浏览器环境中上传敏感材料。
-- **分享页**：导出的 HTML 内含页面图片、识别文字和朗读音频，不再依赖 DSH。任何拿到链接的人都能打开，请只分享适合公开的内容。
+- **分享页**：分享/导出的 HTML 内含页面图片、识别文字和朗读音频，不再依赖 DSH。任何拿到链接的人都能打开，请只分享适合公开的内容。
+- **GitHub Token**：使用「分享」时，Token 保存在当前浏览器的 localStorage，只发送给本机 DSH 的转发路由（`/scan-reader/github`，仅拥有者可用），由主机转发给 `api.github.com`，不落盘。
 
-### 8. 导出分享页（发到微信点读）
+### 8. 分享到微信点读
 
-点读页本身依赖 DSH 的登录会话，无法直接发给别人。用「导出分享页」可以把当前页打包成一个独立的 HTML 文件：
+点读页本身依赖 DSH 的登录会话，无法直接发给别人。工具栏的 **分享** 会把当前页打包成一个自带音频的独立 HTML 文件，直接上传到 GitHub Pages，并生成可复制的链接：
 
-1. 打开已识别的页面，点工具栏的 **导出分享页**。
-2. 插件会为当前页每句话准备音频：已缓存的直接复用，没有缓存的会调用 Edge TTS 合成（可能消耗 TTS 服务额度），并顺手存入音频缓存。选择的音色是 Edge 音色时用它；选的是本机语音时默认用 **晓晓**。
-3. 浏览器会下载 `记录名.html`（PDF 为 `文件名 第 N 页.html`）。文件包含原图、定位框、文字列表和全部音频，一般在几 MB 以内。
-4. 把文件上传到任意静态托管，得到链接后发到微信。对方在微信里打开链接，点文字即可点读。
+1. **首次设置**（只需一次）：
+   - 在 GitHub 仓库的 **Settings → Pages** 中把 **Build and deployment → Source** 设为 **GitHub Actions**。
+   - 新建一个 GitHub Token（Settings → Developer settings → Personal access tokens）。细粒度 Token 只需给该仓库 **Contents: Read and write**；经典 Token 勾选 `public_repo` 即可。
+   - 在点读页工具栏展开 **分享设置**，填入 Token 和仓库名 `owner/repo`（默认发布到 `pages` 分支，不存在时自动创建）。Token 只保存 在当前浏览器；分享请求走 DSH 主机的同源转发路由（页面 CSP 不允许 浏览器直连 GitHub），修改过插件代码后需重启 DSH 使路由生效。
+2. 打开已识别的页面，点 **分享**。插件会为当前页每句话准备音频：已缓存的直接复用，没有缓存的会调用 Edge TTS 合成（可能消耗 TTS 服务额度），并顺手存入音频缓存。选择的音色是 Edge 音色时用它；选的是本机语音时默认用 **晓晓**。
+3. 上传完成后链接已自动复制，发到微信或浏览器打开即可点读。GitHub Pages 约需 1 分钟生效。
 
-#### 用 GitHub Pages 托管（推荐）
+链接形式为 `https://<GitHub 用户名>.github.io/<仓库名>/<文件名>.html`，例如 `https://zhuliyi10.github.io/scan-reader/粘贴图片-2026-12-30T06-39-10.png.html`。同名文件再次分享会覆盖更新，链接不变。
 
-仓库自带 `.github/workflows/pages.yml`，会把 `share/` 目录发布到 GitHub Pages：
+分享页放在仓库的 `pages` 分支 `share/` 目录下，仓库自带的 `.github/workflows/pages.yml` 会把它发布到 GitHub Pages。发布分支和工作流文件不存在时，插件会在首次分享时自动创建，所以目标仓库可以是全新的空仓库。想放到另一个仓库（例如不公开插件源码）时，在分享设置里填那个仓库的 `owner/repo` 即可，Token 需对该仓库有 Contents 读写权限。
 
-1. 在 GitHub 仓库的 **Settings → Pages** 中把 **Build and deployment → Source** 设为 **GitHub Actions**（只需一次）。
-2. 在仓库目录运行下面的命令，脚本会把文件放进 `share/`，只提交分享页并推送：
+#### 给其他用户：安装后怎么发布
 
-   ```bash
-   npm run share -- ~/Downloads/一年级英语.html
-   ```
+任何安装了这个插件的人都能用「分享」发布到自己的 GitHub Pages，不依赖插件作者的账号：
 
-   脚本默认把分享页作为孤儿提交（只含 `share/` 和 `.nojekyll`）推到当前仓库的 `pages` 分支，并强制更新该分支，不会动 `main` 上的插件源码。推送使用 git 的认证（SSH 或已登录的 gh）。脚本结束会打印分享链接；也可以手动把文件放进 `share/` 并推送到 `pages` 分支，效果相同。
+1. 在 GitHub 新建一个**公开**仓库（可以完全是空的），并进入仓库 **Settings → Pages** 把 **Source** 设为 **GitHub Actions**。
+2. 创建细粒度 Token：**Repository access** 选这个仓库，**Contents** 设为 **Read and write**。
+3. 在插件的「分享设置」里填入 Token 和 `用户名/仓库名`，点 **分享**。
 
-   想放到另一个公开仓库（例如不公开插件源码）时，传仓库名和 SSH 地址：
+首次分享会自动创建 `pages` 分支和发布工作流，之后每次分享都发布到 `https://用户名.github.io/仓库名/文件名.html`。
 
-   ```bash
-   npm run share -- zhuliyi10/reading git@github.com:zhuliyi10/reading.git ~/Downloads/一年级英语.html
-   ```
-
-   此时请把 `.github/workflows/pages.yml` 也放进那个仓库，并把它的默认分支设为 `main`。
-
-3. 推送后 Actions 中的 **Publish share pages** 完成后，链接为 `https://<GitHub 用户名>.github.io/<仓库名>/<文件名>.html`，例如 `https://zhuliyi10.github.io/scan-reader/一年级英语.html`。
+**导出 HTML** 按钮只下载分享页文件、不上传，适合放到其他静态托管（Gitee Pages、腾讯云 COS 等）。也可以用命令行发布：`npm run share -- <导出的 html>`，脚本会把文件作为只含 `share/` 的孤儿提交推到 `pages` 分支，使用 git 的认证（SSH 或已登录的 gh）。
 
 其他静态托管（Gitee Pages、腾讯云 COS、对象存储等）也可以，直接上传 HTML 文件即可。微信里首次点击文字后才会播放声音，这是微信内置浏览器的限制。
 
@@ -201,6 +197,9 @@ npm publish                    # 按 package.json 的 name=dsh-scan-reader 发�
 
 **插件列表里没有「点读学习助手」？**
 确认 **Plugins** 中「点读学习助手」已启用，然后刷新页面；仍不出现时重启 DSH。另请确认 DSH 版本满足 `^0.4.0-rc.1`。
+
+**分享报「无法连接 api.github.com」？**
+分享走的是 DSH 主机的同源转发路由（`/scan-reader/github`），与浏览器代理无关。请确认插件为最新代码并**重启 DSH**；错误信息若为「无法访问点读助手的转发服务」则说明路由未注册，重启后重试。
 
 **识别失败或没有返回文字？**
 检查 DSH 默认模型是否支持图片输入、模型凭据和额度是否正常；尝试更清晰、更小的图片。PDF 页面可先确认是否能正常预览。
@@ -217,8 +216,11 @@ npm publish                    # 按 package.json 的 name=dsh-scan-reader 发�
 **学习记录不见了？**
 学习记录仅保存在当前浏览器。请确认使用的是同一浏览器和同一站点地址，且没有清理站点数据或使用隐私窗口。
 
-**导出分享页很慢或提示某些句子没有音频？**
-导出时需要为每句准备音频，句子多时需要等待；合成失败的句子在分享页中会改用对方设备的本机语音。也可以先在 **音频缓存** 中点 **补缓存**，再导出。
+**分享很慢或提示某些句子没有音频？**
+分享时需要为每句准备音频，句子多时需要等待；合成失败的句子在分享页中会改用对方设备的本机语音。也可以先在 **音频缓存** 中点 **补缓存**，再分享。
+
+**分享失败，提示 GitHub 相关错误？**
+检查分享设置中的仓库名是否为 `owner/repo`、Token 是否有该仓库的 Contents 读写权限、仓库是否已启用 GitHub Pages。链接生成后要等 Actions 中的 **Publish share pages** 跑完才能打开（约 1 分钟）。
 
 **微信里打开分享页没有声音？**
 请先点击任意一句文字再听（微信不允许自动播放）；仍无声时点右上角「在浏览器中打开」。

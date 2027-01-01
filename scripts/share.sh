@@ -5,8 +5,8 @@
 # With an explicit owner/repo the push goes to that repository instead of
 # origin. Needs an authenticated git push for it: SSH (ssh://git@github.com/
 # owner/repo.git, or `gh auth setup-git` + origin) or gh auth login.
-# The pushed branch holds an orphan history with only share/ (and .nojekyll):
-# subsequent runs force-replace that branch, never the plugin source.
+# The pushed branch holds an orphan history with only share/ and the Pages
+# workflow: subsequent runs force-replace that branch, never the plugin source.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -45,7 +45,7 @@ name="$(basename "$file")"
 if [ "$name" = ".nojekyll" ]; then echo "文件名不能用 .nojekyll" >&2; exit 1; fi
 
 # A throwaway worktree publishes without touching the current branch. The
-# pushed commit contains only share/ and starts an orphan history.
+# pushed commit contains only share/ plus the workflow and starts an orphan history.
 work="$(mktemp -d "${TMPDIR:-/tmp}/sr-share.XXXXXX")/publish"
 git -C "$root" worktree add --detach "$work" >/dev/null 2>&1
 cleanup() { git -C "$root" worktree remove --force "$work" >/dev/null 2>&1 || rm -rf "$work"; }
@@ -56,11 +56,13 @@ cd "$work"
 git rm -rq --cached . >/dev/null 2>&1 || true
 find . -mindepth 1 -maxdepth 1 -not -name .git -exec rm -rf {} +
 git checkout -f --orphan "share-publish-$$" >/dev/null 2>&1
-mkdir -p share
+mkdir -p share .github/workflows
 : > share/.nojekyll
 cp "$file" "share/$name"
-git add -f "share/.nojekyll" "share/$name"
-git commit -q -m "Add shared reader page: $name" -- share/.nojekyll "share/$name"
+# Actions only run for workflows present on the pushed ref, so carry ours along.
+cp "$root/.github/workflows/pages.yml" .github/workflows/pages.yml
+git add -f share/.nojekyll "share/$name" .github/workflows/pages.yml
+git commit -q -m "Add shared reader page: $name" -- share/.nojekyll "share/$name" .github/workflows/pages.yml
 
 branch="${push_branch:-$(git -C "$root" symbolic-ref --short -q HEAD || echo main)}"
 # The published branch is an orphan history on purpose: force it so each

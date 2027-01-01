@@ -1,5 +1,7 @@
+// Must equal the Loader row name in cordis.patch.yml (the package name): the
+// browser module system only hands a row's factory to a registration with that id.
 window.__ModuleLoader__.load({
-  id: '@local/scan-reader',
+  id: 'dsh-scan-reader',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -35,6 +37,7 @@ window.__ModuleLoader__.load({
       .scan-reader__text{display:grid;gap:6px}.scan-reader__chunk{border:1px solid var(--sr-line);border-radius:8px;padding:9px 10px;background:transparent;color:inherit;font:inherit;line-height:1.55;text-align:start;overflow-wrap:anywhere;cursor:pointer}.scan-reader__chunk:hover,.scan-reader__chunk.active{background:var(--sr-hover)}.scan-reader__chunk.active{border-color:var(--sr-accent)}
       .scan-reader__history{display:grid;gap:8px}.scan-reader__history-card{min-width:0;border:1px solid var(--sr-line);border-radius:10px;padding:10px;display:grid;gap:7px}.scan-reader__history-card strong{overflow-wrap:anywhere;font-size:14px}.scan-reader__history-meta{color:var(--sr-muted);font-size:12px}.scan-reader__history-card input{box-sizing:border-box;min-width:0;width:100%;padding:6px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit}
       .scan-reader__history-heading{display:flex;align-items:center;gap:10px;min-width:0}.scan-reader__history-info{min-width:0;display:grid;gap:3px}.scan-reader__thumbnail{box-sizing:border-box;flex:none;width:64px;height:72px;display:grid;place-items:center;padding:3px;border:1px solid var(--sr-line);border-radius:7px;background:var(--sr-hover);color:var(--sr-muted);font:inherit;font-size:11px;cursor:pointer;overflow:hidden}.scan-reader__thumbnail img{display:block;width:100%;height:100%;min-height:0;object-fit:contain}.scan-reader__thumbnail:focus-visible{outline:2px solid var(--sr-accent);outline-offset:2px}.scan-reader__thumbnail:disabled{cursor:default}
+      .scan-reader__share{flex:1 1 100%;min-width:0;font-size:12px}.scan-reader__share>summary{width:fit-content;max-width:100%;box-sizing:border-box;padding:3px 7px;border:1px solid var(--sr-line);border-radius:8px;cursor:pointer}.scan-reader__share>summary:hover,.scan-reader__share[open]>summary{background:var(--sr-hover)}.scan-reader__share-options{display:grid;gap:6px;padding:7px;margin-block-start:4px;border:1px solid var(--sr-line);border-radius:8px}.scan-reader__share-options input{box-sizing:border-box;min-width:0;width:100%;padding:5px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit}.scan-reader__share-link{box-sizing:border-box;min-width:0;flex:1 1 160px;padding:5px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit;font-size:12px}
     `;
 
     function splitText(text) {
@@ -59,7 +62,7 @@ window.__ModuleLoader__.load({
       return han.test(text) ? text.split(/\r?\n/).filter((line) => !isMarkedPinyinLine(line)).join('\n').trim() : text;
     }
 
-    const TAB_ID = '@local/scan-reader/tab';
+    const TAB_ID = 'dsh-scan-reader/tab';
     const TAB_KIND = 'scan-reader';
     const VOICES = [
       { id: 'zh-CN-XiaoxiaoNeural', label: '晓晓 · 普通话女声' },
@@ -244,11 +247,6 @@ window.__ModuleLoader__.load({
       let active = -1;
       let job = 0;
       let sequence = null;
-      let rate = data.rate;
-      try {
-        const saved = Number(window.localStorage.getItem('sr-rate'));
-        if (data.rates.includes(saved)) rate = saved;
-      } catch {}
       const setStatus = (message) => { status.textContent = message; };
       const trackUrl = (text) => {
         if (!urls.has(text)) {
@@ -288,7 +286,6 @@ window.__ModuleLoader__.load({
         };
         if (!item.speak) { finish('这一段暂不支持发音。'); return; }
         setActive(index);
-        audio.playbackRate = rate;
         if (data.audio[item.speak]) {
           audio.src = trackUrl(item.speak);
           audio.onended = () => finish();
@@ -302,7 +299,6 @@ window.__ModuleLoader__.load({
         const utterance = new SpeechSynthesisUtterance(item.speak);
         utterance.voice = synthesis.getVoices().find((voice) => (han ? /^zh/i : /^en/i).test(voice.lang)) || null;
         utterance.lang = utterance.voice?.lang || (han ? 'zh-CN' : 'en-US');
-        utterance.rate = rate;
         utterance.onend = () => finish();
         utterance.onerror = () => finish('本机语音未能朗读，请换一个浏览器打开。');
         setStatus('这句没有预置音频，改用本机语音。');
@@ -330,13 +326,6 @@ window.__ModuleLoader__.load({
         const next = main.dataset.marks === 'false';
         main.dataset.marks = String(next);
         marksButton.setAttribute('aria-pressed', String(next));
-      };
-      const select = document.getElementById('sr-rate');
-      select.value = String(rate);
-      select.onchange = () => {
-        rate = Number(select.value);
-        audio.playbackRate = rate;
-        try { window.localStorage.setItem('sr-rate', String(rate)); } catch {}
       };
 
       const wrap = document.getElementById('sr-image');
@@ -368,9 +357,9 @@ window.__ModuleLoader__.load({
 
     const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
-    function sharePageHtml({ title, image, chunks, audio, voice, rate, missing }) {
+    function sharePageHtml({ title, image, chunks, audio, voice, missing }) {
       const located = chunks.some((item) => item.boxes.length);
-      const payload = JSON.stringify({ chunks, audio, rate, rates: RATES }).replace(/</g, '\\u003c');
+      const payload = JSON.stringify({ chunks, audio }).replace(/</g, '\\u003c');
       return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -388,7 +377,6 @@ window.__ModuleLoader__.load({
 ${located ? '<button type="button" id="sr-marks" aria-pressed="true">定位框</button>' : ''}
 <button type="button" id="sr-auto">自动朗读</button>
 <button type="button" id="sr-stop">停止朗读</button>
-<select id="sr-rate" aria-label="语速">${RATES.map((speed) => `<option value="${speed}"${speed === rate ? ' selected' : ''}>${speed === 1 ? '1× 标准' : speed + '×'}</option>`).join('')}</select>
 </nav>
 <div id="sr-status" role="status"></div>
 </header>
@@ -401,6 +389,162 @@ ${located ? '<button type="button" id="sr-marks" aria-pressed="true">定位框</
 <script>(${shareRuntime.toString()})();</script>
 </body>
 </html>`;
+    }
+
+    // GitHub Pages publishing: the token, repo and branch live in localStorage
+    // and are only ever sent to api.github.com.
+    const SHARE_CONFIG_KEY = 'dsh-scan-reader.share';
+    const SHARE_BRANCH = 'pages';
+    function initialShareConfig() {
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(SHARE_CONFIG_KEY) || 'null');
+        return { token: typeof saved?.token === 'string' ? saved.token : '', repo: typeof saved?.repo === 'string' ? saved.repo : '', branch: typeof saved?.branch === 'string' && saved.branch ? saved.branch : SHARE_BRANCH };
+      } catch { return { token: '', repo: '', branch: SHARE_BRANCH }; }
+    }
+    const saveShareConfig = (config) => {
+      try { window.localStorage.setItem(SHARE_CONFIG_KEY, JSON.stringify(config)); } catch {}
+    };
+    const base64Utf8 = (text) => {
+      const bytes = new TextEncoder().encode(text);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(binary);
+    };
+    // owner/repo → https://owner.github.io/repo/ ; owner/user.github.io → https://user.github.io/
+    function pagesUrl(repo, name) {
+      const [owner, project] = repo.split('/').map((part) => part.trim());
+      const base = project?.endsWith('.github.io') ? `https://${project}/` : `https://${owner}.github.io/${project}/`;
+      return base + encodeURIComponent(name);
+    }
+    // The page runs under CSP connect-src 'self', so GitHub calls go through the
+    // same-origin relay the host half registers at /scan-reader/github (owner
+    // only, api.github.com paths only); the token is passed through per request.
+    async function githubRequest(config, path, init = {}) {
+      // No trailing slash: GitHub answers /repos/{owner}/{repo}/ with 404.
+      const apiPath = path.startsWith('https://api.github.com') ? path.slice('https://api.github.com'.length)
+        : path.startsWith('https://') ? path : `/repos/${config.repo}${path ? `/${path}` : ''}`;
+      let response;
+      try {
+        response = await fetch('/scan-reader/github', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token: config.token, method: init.method || 'GET', path: apiPath, body: init.body ?? null }),
+          signal: AbortSignal.any([...(init.signal ? [init.signal] : []), AbortSignal.timeout(120000)])
+        });
+      } catch (error) {
+        if (error?.name === 'TimeoutError') throw new Error('连接 GitHub 超时，请稍后重试');
+        throw new Error(`无法访问点读助手的转发服务：${error?.message || error}`);
+      }
+      if (response.status === 204) return null;
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const detail = String(payload?.message || payload?.error || '');
+        if (/not accessible by (?:personal access token|integration)/i.test(detail)) throw new Error('Token 权限不足。请在 GitHub → Settings → Developer settings → Personal access tokens 中编辑该 Token：Repository access 包含这个仓库，且 Contents 为 Read and write');
+        throw new Error(detail ? `GitHub：${detail}` : `GitHub 请求失败（HTTP ${response.status}）`);
+      }
+      return payload;
+    }
+    const notFound = (error) => /\b404\b|not found/i.test(error?.message || '');
+    // Mirrors .github/workflows/pages.yml; written to repositories that do not
+    // have it yet so any fresh repository can publish shared pages.
+    const SHARE_WORKFLOW = `name: Publish share pages
+
+# Publishes the reader pages shared from the plugin ("分享") so a link can be
+# opened in WeChat. Any branch that receives a share/ file is published.
+on:
+  push:
+    paths: ['share/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: \${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.ref_name }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: share
+      - id: deployment
+        uses: actions/deploy-pages@v4
+`;
+    // The published branch only has to carry share/; create it from the
+    // default branch on first use when it does not exist yet.
+    async function ensureShareBranch(config, head) {
+      try { await githubRequest(config, `branches/${config.branch}`); return; }
+      catch (error) { if (!notFound(error)) throw error; }
+      await githubRequest(config, 'git/refs', { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${config.branch}`, sha: head }) });
+    }
+    // A brand-new repository has no commit yet; the Contents API cannot write
+    // to it, so build the first commit (page + workflow) through the Git Data API.
+    async function createInitialShareCommit(config, repo, path, name, html) {
+      const blob = async (content, encoding) => (await githubRequest(config, 'git/blobs', { method: 'POST', body: JSON.stringify({ content, encoding }) })).sha;
+      const files = [
+        { path: 'share/.nojekyll', sha: await blob('', 'utf-8') },
+        { path, sha: await blob(base64Utf8(html), 'base64') },
+        { path: '.github/workflows/pages.yml', sha: await blob(SHARE_WORKFLOW, 'utf-8') }
+      ];
+      const tree = (await githubRequest(config, 'git/trees', { method: 'POST', body: JSON.stringify({ tree: files.map(({ path: file, sha }) => ({ path: file, mode: '100644', type: 'blob', sha })) }) })).sha;
+      const commit = (await githubRequest(config, 'git/commits', { method: 'POST', body: JSON.stringify({ message: `Add shared reader page: ${name}`, tree, parents: [] }) })).sha;
+      for (const branch of new Set([repo.default_branch, config.branch])) {
+        await githubRequest(config, 'git/refs', { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: commit }) });
+      }
+    }
+    // Distinguishes network, token and repository problems before a real upload.
+    async function testShareConnection(config) {
+      const tail = String(config.token || '').replace(/\s+/g, '').slice(-6);
+      const user = await githubRequest(config, 'https://api.github.com/user');
+      let repo;
+      try { repo = await githubRequest(config, ''); }
+      catch (error) {
+        if (notFound(error)) throw new Error(`Token 有效（账号 ${user.login}），但看不到仓库 ${config.repo}。请清空输入框后重新粘贴完整 Token 再试；当前输入框里 Token 的尾号是 …${tail || '未知'}`);
+        throw error;
+      }
+      return `已连接 GitHub，账号 ${user.login}；仓库 ${repo.full_name} 写入权限：${repo.permissions?.push ? '有' : '无（请把 Token 的 Contents 设为 Read and write，并确认仓库在 Token 的访问范围内）'}`;
+    }
+    async function uploadSharePage(config, name, html) {
+      // Percent-encode the file name: the relay only accepts ASCII paths.
+      const path = `share/${encodeURIComponent(name)}`;
+      const repo = await githubRequest(config, '');
+      let head;
+      try { head = (await githubRequest(config, `git/ref/heads/${repo.default_branch}`)).object.sha; }
+      catch (error) {
+        if (!notFound(error)) throw error;
+        await createInitialShareCommit(config, repo, path, name, html);
+        return pagesUrl(config.repo, name);
+      }
+      await ensureShareBranch(config, head);
+      // A fresh repository may lack the publishing workflow; add ours once.
+      const workflow = '.github/workflows/pages.yml';
+      try { await githubRequest(config, `contents/${workflow}?ref=${encodeURIComponent(config.branch)}`); }
+      catch (error) {
+        if (!notFound(error)) throw error;
+        await githubRequest(config, `contents/${workflow}`, { method: 'PUT', body: JSON.stringify({ message: 'Add Pages workflow for shared reader pages', branch: config.branch, content: base64Utf8(SHARE_WORKFLOW) }) });
+      }
+      let sha;
+      try { sha = (await githubRequest(config, `contents/${path}?ref=${encodeURIComponent(config.branch)}`)).sha; }
+      catch (error) { if (!notFound(error)) throw error; }
+      await githubRequest(config, `contents/${path}`, { method: 'PUT', body: JSON.stringify({
+        message: `Add shared reader page: ${name}`,
+        branch: config.branch,
+        content: base64Utf8(html),
+        ...(sha ? { sha } : {})
+      }) });
+      return pagesUrl(config.repo, name);
     }
 
     function HistoryThumbnail({ image, title, disabled, onOpen }) {
@@ -574,8 +718,24 @@ ${located ? '<button type="button" id="sr-marks" aria-pressed="true">定位框</
       const [caching, setCaching] = useState(false);
       const [confirmClear, setConfirmClear] = useState(false);
       const [audioCount, setAudioCount] = useState(null);
-      const [exporting, setExporting] = useState(false);
       const [exportNotice, setExportNotice] = useState('');
+      const [exporting, setExporting] = useState(false);
+      const [shareOpen, setShareOpen] = useState(false);
+      const [shareLink, setShareLink] = useState('');
+      const [shareConfig, setShareConfig] = useState(initialShareConfig);
+      const [lastShare, setLastShare] = useState(null);
+      const [shareTest, setShareTest] = useState('');
+      const [shareTesting, setShareTesting] = useState(false);
+      // A share link and the cached build belong to one page; switching to
+      // another page must not show the previous page's link or reuse its build.
+      const sharePageRef = useRef(null);
+      useEffect(() => {
+        if (sharePageRef.current !== preview) {
+          sharePageRef.current = preview;
+          setShareLink('');
+          setLastShare(null);
+        }
+      }, [preview]);
       const exportRef = useRef(null);
       const audioRevision = React.useSyncExternalStore(subscribeAudioCache, getAudioCacheRevision);
       const countableVoice = VOICES.some(({ id }) => id === voiceId && id !== 'local');
@@ -813,10 +973,12 @@ ${located ? '<button type="button" id="sr-marks" aria-pressed="true">定位框</
         setExporting(false);
         setExportNotice(notice);
       };
-      const exportShare = async () => {
+      // Builds the self-contained page; resolves null when cancelled or failed.
+      const buildSharePage = async () => {
         const current = getReading();
-        if (!preview || !chunks.length || current.busy || exportRef.current) return;
+        if (!preview || !chunks.length || current.busy || exportRef.current) return null;
         stop();
+        setShareLink(null);
         const voice = VOICES.find(({ id }) => id === voiceId && id !== 'local') || VOICES[0];
         const texts = cacheableTexts(chunks);
         const controller = new AbortController();
@@ -850,33 +1012,72 @@ ${located ? '<button type="button" id="sr-marks" aria-pressed="true">定位框</
         };
         progress();
         await Promise.all(Array.from({ length: Math.min(audioConcurrency, texts.length) }, worker));
-        if (exportRef.current !== controller) return;
+        if (exportRef.current !== controller) return null;
         try {
           const image = await blobToDataUrl(preview);
-          if (exportRef.current !== controller) return;
+          if (exportRef.current !== controller) return null;
           const title = pdf ? `${pdf.title} 第 ${pdf.page} 页` : current.imageRecord?.title || '点读页';
           const html = sharePageHtml({
             title, image, voice: voice.label, rate, missing: failed,
             chunks: chunks.map((item) => ({ text: item.text, speak: item.kind === 'pinyin' ? '' : spokenText(item).trim(), boxes: sentenceBoxes(item) })),
             audio
           });
-          const name = title.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || '点读页';
-          const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-          const link = document.createElement('a');
-          link.href = url;
-          link.download = `${name}.html`;
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
           exportRef.current = null;
           setExporting(false);
-          setExportNotice(`已导出「${name}.html」${failed ? `，${failed} 句没有音频，分享页中改用本机语音` : ''}。把文件放进仓库 share/ 目录并推送，即可得到可在微信打开的链接。`);
+          setExportNotice('');
+          return { html, failed, name: `${title.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || '点读页'}.html` };
         } catch (error) {
-          if (exportRef.current !== controller) return;
+          if (exportRef.current !== controller) return null;
           exportRef.current = null;
           setExporting(false);
-          setExportNotice(`导出失败：${error?.message || '无法读取页面图片'}`);
+          setExportNotice(`生成分享页失败：${error?.message || '无法读取页面图片'}`);
+          return null;
+        }
+      };
+      const exportShare = async () => {
+        const page = lastShare || await buildSharePage();
+        if (!page) return;
+        setLastShare(page);
+        const url = URL.createObjectURL(new Blob([page.html], { type: 'text/html;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = page.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setExportNotice(`已导出「${page.name}」${page.failed ? `，${page.failed} 句没有音频，分享页中改用本机语音` : ''}。`);
+      };
+      // Publishes the page through the GitHub Contents API straight from the
+      // browser; the token only ever goes to api.github.com.
+      const testShare = async () => {
+        if (shareTesting || !shareConfig.token || !shareConfig.repo) return;
+        setShareTesting(true);
+        setShareTest('');
+        try { setShareTest(await testShareConnection(shareConfig)); }
+        catch (error) { setShareTest(`连接失败：${error?.message || '未知错误'}`); }
+        finally { setShareTesting(false); }
+      };
+      const share = async () => {
+        const page = lastShare || await buildSharePage();
+        if (!page) return;
+        setLastShare(page);
+        if (!shareConfig.token || !shareConfig.repo) {
+          setShareOpen(true);
+          setExportNotice('分享页已生成。请先在「分享设置」中填写 GitHub Token 和仓库名，再点「分享」。');
+          return;
+        }
+        setExporting(true);
+        setExportNotice(`正在上传到 GitHub ${shareConfig.repo}…`);
+        try {
+          const url = await uploadSharePage(shareConfig, page.name, page.html);
+          setExporting(false);
+          setShareLink(url);
+          const copied = await navigator.clipboard?.writeText(url).then(() => true, () => false);
+          setExportNotice(`链接已${copied ? '' : '生成，可'}复制${page.failed ? `（${page.failed} 句没有音频，改用本机语音）` : ''}。GitHub Pages 约需 1 分钟生效，之后在微信或浏览器打开即可点读。`);
+        } catch (error) {
+          setExporting(false);
+          setExportNotice(`分享失败：${error?.message || 'GitHub 请求未完成'}`);
         }
       };
 
@@ -1281,8 +1482,32 @@ ${located ? '<button type="button" id="sr-marks" aria-pressed="true">定位框</
             view === 'image' && located && button('定位框', { 'aria-pressed': marks, onClick: () => setMarks((value) => !value) })
           ),
           preview && chunks.length > 0 && h('div', { className: 'scan-reader__row', role: 'group', 'aria-label': '分享' },
-            button(exporting ? '导出中…' : '导出分享页', { disabled: busy || exporting, title: '把当前页和朗读音频打包成一个 HTML 文件；上传到静态托管后，可在微信中打开并点读', onClick: exportShare }),
-            exporting && button('取消导出', { onClick: () => cancelExport('已取消导出。') })
+            button(exporting ? '分享中…' : '分享', { disabled: busy || exporting, title: '把当前页和朗读音频打包成一个 HTML 文件，上传到 GitHub Pages 并生成链接，可在微信或浏览器中打开点读', onClick: share }),
+            button('导出 HTML', { disabled: busy || exporting, title: '只下载分享页文件，不上传', onClick: exportShare }),
+            exporting && button('取消', { onClick: () => cancelExport('已取消。') })
+          ),
+          preview && chunks.length > 0 && shareLink && h('div', { className: 'scan-reader__row scan-reader__share', role: 'group', 'aria-label': '分享链接' },
+            h('input', { className: 'scan-reader__share-link', readOnly: true, value: shareLink, 'aria-label': '分享链接', onFocus: (event) => event.currentTarget.select() }),
+            button('复制链接', { onClick: () => navigator.clipboard?.writeText(shareLink).then(() => setExportNotice('链接已复制，发到微信即可点读。'), () => setExportNotice('复制失败，请选中链接手动复制。')) })
+          ),
+          preview && chunks.length > 0 && h('details', { className: 'scan-reader__share', open: shareOpen || undefined, onToggle: (event) => setShareOpen(event.currentTarget.open) },
+            h('summary', null, '分享设置'),
+            h('div', { className: 'scan-reader__share-options' },
+              h('label', { className: 'scan-reader__row scan-reader__status' }, 'GitHub Token',
+                h('input', { type: 'password', autoComplete: 'off', value: shareConfig.token, placeholder: 'github_pat_… / ghp_…（需 Contents 读写权限）', onChange: (event) => { const next = { ...shareConfig, token: event.target.value.trim() }; setShareConfig(next); saveShareConfig(next); } })
+              ),
+              h('label', { className: 'scan-reader__row scan-reader__status' }, '仓库 owner/repo',
+                h('input', { value: shareConfig.repo, placeholder: 'zhuliyi10/scan-reader', spellCheck: false, onChange: (event) => { const next = { ...shareConfig, repo: event.target.value.trim() }; setShareConfig(next); saveShareConfig(next); } })
+              ),
+              h('label', { className: 'scan-reader__row scan-reader__status' }, '发布分支（默认 pages）',
+                h('input', { value: shareConfig.branch, placeholder: SHARE_BRANCH, spellCheck: false, onChange: (event) => { const next = { ...shareConfig, branch: event.target.value.trim() }; setShareConfig(next); saveShareConfig(next); } })
+              ),
+              h('div', { className: 'scan-reader__row' },
+                button(shareTesting ? '测试中…' : '测试连接', { disabled: shareTesting || !shareConfig.token || !shareConfig.repo, title: '检查网络、Token 和仓库权限，不上传文件', onClick: testShare }),
+                shareTest && h('span', { className: 'scan-reader__status', role: 'status' }, shareTest)
+              ),
+              h('div', { className: 'scan-reader__status' }, 'Token 只保存在当前浏览器，且只发送给本机 DSH 的转发路由（/scan-reader/github），由主机转发给 api.github.com，不会落盘。仓库需已启用 GitHub Pages（Source 选 GitHub Actions）；发布分支和工作流文件不存在时会自动创建。')
+            )
           )
           )
         ),
