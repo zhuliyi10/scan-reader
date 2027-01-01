@@ -173,19 +173,29 @@ npm publish                    # 按 package.json 的 name=dsh-scan-reader 发�
 仓库自带 `.github/workflows/pages.yml`，会把 `share/` 目录发布到 GitHub Pages：
 
 1. 在 GitHub 仓库的 **Settings → Pages** 中把 **Build and deployment → Source** 设为 **GitHub Actions**（只需一次）。
-2. 在仓库目录运行下面的命令，脚本会把文件复制到 `share/`、只提交这个文件并推送：
+2. 在仓库目录运行下面的命令，脚本会把文件放进 `share/`，只提交分享页并推送：
 
    ```bash
    npm run share -- ~/Downloads/一年级英语.html
    ```
 
-   脚本会打印分享链接。也可以手动把文件放进 `share/` 目录后提交推送，效果相同。
+   脚本默认把分享页作为孤儿提交（只含 `share/` 和 `.nojekyll`）推到当前仓库的 `pages` 分支，并强制更新该分支，不会动 `main` 上的插件源码。推送使用 git 的认证（SSH 或已登录的 gh）。脚本结束会打印分享链接；也可以手动把文件放进 `share/` 并推送到 `pages` 分支，效果相同。
+
+   想放到另一个公开仓库（例如不公开插件源码）时，传仓库名和 SSH 地址：
+
+   ```bash
+   npm run share -- zhuliyi10/reading git@github.com:zhuliyi10/reading.git ~/Downloads/一年级英语.html
+   ```
+
+   此时请把 `.github/workflows/pages.yml` 也放进那个仓库，并把它的默认分支设为 `main`。
 
 3. 推送后 Actions 中的 **Publish share pages** 完成后，链接为 `https://<GitHub 用户名>.github.io/<仓库名>/<文件名>.html`，例如 `https://zhuliyi10.github.io/scan-reader/一年级英语.html`。
 
 其他静态托管（Gitee Pages、腾讯云 COS、对象存储等）也可以，直接上传 HTML 文件即可。微信里首次点击文字后才会播放声音，这是微信内置浏览器的限制。
 
 微信里访问 GitHub Pages 偶尔不稳定；如果打不开，建议改用国内静态托管，或点微信右上角「在浏览器中打开」。
+
+**临时验证链接**：`vercel deploy --temporary` 可以生成 60 分钟有效的匿名链接（`https://xxxx.tmp.now/`），适合先发给一两个人试听；过期后需要重新部署或认领。
 
 ## 常见问题
 
