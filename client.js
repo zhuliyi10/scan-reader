@@ -202,6 +202,207 @@ window.__ModuleLoader__.load({
       for (const listener of audioCacheListeners) listener();
     }
 
+    const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+
+    // A shared page is one HTML file with the image, sentences and
+    // pre-synthesized audio inlined, so it needs no DSH and opens in WeChat.
+    const SHARE_CSS = `
+      :root{color-scheme:light dark;--fg:#1b1f24;--bg:#fff;--muted:#667085;--line:#d0d5dd;--accent:#2468cd;--hover:#f2f4f7}
+      @media (prefers-color-scheme:dark){:root{--fg:#e4e7ec;--bg:#111;--muted:#98a2b3;--line:#344054;--hover:#1d2939}}
+      *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+      body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif}
+      header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 10px}
+      h1{font-size:16px;margin:0 0 6px;overflow-wrap:anywhere}
+      nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+      button,select{font:inherit;font-size:14px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;-webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:pointer}
+      button[aria-pressed=true]{border-color:var(--accent)}button:disabled{opacity:.5}
+      #sr-status{min-height:1.4em;font-size:13px;color:var(--muted);margin-top:6px;overflow-wrap:anywhere}
+      main{padding:8px 10px 24px}
+      #sr-image{position:relative;max-width:900px;margin:0 auto}#sr-image img{display:block;width:100%;height:auto}
+      .sr-box{position:absolute;padding:0;border:1px solid #2e73df99;background:#3578e514;border-radius:4px}
+      main[data-marks=false] .sr-box{border-color:transparent;background:transparent}
+      .sr-box.sr-active,.sr-box:active{border-color:#2e73df;background:#3578e540}
+      #sr-text{display:grid;gap:8px;max-width:900px;margin:0 auto}
+      .sr-chunk{text-align:left;line-height:1.6;padding:10px 12px;overflow-wrap:anywhere}.sr-chunk.sr-active{border-color:var(--accent);background:var(--hover)}
+      main[data-view=text] #sr-image{display:none}main[data-view=image] #sr-text{display:none}
+      footer{max-width:900px;margin:16px auto 0;padding:0 10px;font-size:12px;color:var(--muted)}
+    `;
+
+    // Serialized with toString() into the shared page, so it must only use
+    // its own locals and browser globals, never anything from this module.
+    function shareRuntime() {
+      const data = JSON.parse(document.getElementById('sr-data').textContent);
+      const main = document.getElementById('sr-main');
+      const status = document.getElementById('sr-status');
+      const audio = new Audio();
+      const urls = new Map();
+      let active = -1;
+      let job = 0;
+      let sequence = null;
+      let rate = data.rate;
+      try {
+        const saved = Number(window.localStorage.getItem('sr-rate'));
+        if (data.rates.includes(saved)) rate = saved;
+      } catch {}
+      const setStatus = (message) => { status.textContent = message; };
+      const trackUrl = (text) => {
+        if (!urls.has(text)) {
+          const [head, base64] = data.audio[text].split(',');
+          const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+          urls.set(text, URL.createObjectURL(new Blob([bytes], { type: /data:([^;,]+)/.exec(head)[1] })));
+        }
+        return urls.get(text);
+      };
+      const setActive = (index) => {
+        active = index;
+        for (const element of document.querySelectorAll('.sr-active')) element.classList.remove('sr-active');
+        for (const element of document.querySelectorAll('[data-index="' + index + '"]')) element.classList.add('sr-active');
+      };
+      const stop = () => {
+        job++;
+        sequence = null;
+        audio.pause();
+        window.speechSynthesis?.cancel();
+        document.getElementById('sr-auto').disabled = false;
+        if (active >= 0) setActive(-1);
+        setStatus('');
+      };
+      const speak = (index, current = null) => {
+        if (!current) stop();
+        const item = data.chunks[index];
+        const ticket = ++job;
+        const finish = (message = '') => {
+          if (ticket !== job) return;
+          if (current && sequence === current) {
+            const next = current.items[current.position + 1];
+            if (next !== undefined) { current.position++; speak(next, current); return; }
+            message = message || '本页朗读完毕。';
+          }
+          stop();
+          setStatus(message);
+        };
+        if (!item.speak) { finish('这一段暂不支持发音。'); return; }
+        setActive(index);
+        audio.playbackRate = rate;
+        if (data.audio[item.speak]) {
+          audio.src = trackUrl(item.speak);
+          audio.onended = () => finish();
+          audio.onerror = () => finish('音频播放失败，请再点一次。');
+          audio.play().catch(() => finish('浏览器未能播放音频，请再点一次。'));
+          return;
+        }
+        const synthesis = window.speechSynthesis;
+        if (!synthesis) { finish('这句没有预置音频，当前浏览器也不支持本机语音。'); return; }
+        const han = /\p{Script=Han}/u.test(item.speak);
+        const utterance = new SpeechSynthesisUtterance(item.speak);
+        utterance.voice = synthesis.getVoices().find((voice) => (han ? /^zh/i : /^en/i).test(voice.lang)) || null;
+        utterance.lang = utterance.voice?.lang || (han ? 'zh-CN' : 'en-US');
+        utterance.rate = rate;
+        utterance.onend = () => finish();
+        utterance.onerror = () => finish('本机语音未能朗读，请换一个浏览器打开。');
+        setStatus('这句没有预置音频，改用本机语音。');
+        try { synthesis.speak(utterance); } catch { finish('本机语音未能朗读。'); }
+      };
+
+      document.getElementById('sr-auto').onclick = () => {
+        stop();
+        const items = data.chunks.map((item, index) => item.speak ? index : -1).filter((index) => index >= 0);
+        if (!items.length) { setStatus('本页没有可朗读的句子。'); return; }
+        sequence = { items, position: 0 };
+        document.getElementById('sr-auto').disabled = true;
+        speak(items[0], sequence);
+      };
+      document.getElementById('sr-stop').onclick = stop;
+      const view = (name) => {
+        main.dataset.view = name;
+        document.getElementById('sr-view-image').setAttribute('aria-pressed', String(name === 'image'));
+        document.getElementById('sr-view-text').setAttribute('aria-pressed', String(name === 'text'));
+      };
+      document.getElementById('sr-view-image').onclick = () => view('image');
+      document.getElementById('sr-view-text').onclick = () => view('text');
+      const marksButton = document.getElementById('sr-marks');
+      if (marksButton) marksButton.onclick = () => {
+        const next = main.dataset.marks === 'false';
+        main.dataset.marks = String(next);
+        marksButton.setAttribute('aria-pressed', String(next));
+      };
+      const select = document.getElementById('sr-rate');
+      select.value = String(rate);
+      select.onchange = () => {
+        rate = Number(select.value);
+        audio.playbackRate = rate;
+        try { window.localStorage.setItem('sr-rate', String(rate)); } catch {}
+      };
+
+      const wrap = document.getElementById('sr-image');
+      const list = document.getElementById('sr-text');
+      data.chunks.forEach((item, index) => {
+        for (const box of item.boxes) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'sr-box';
+          button.dataset.index = index;
+          button.title = item.text;
+          button.setAttribute('aria-label', '朗读：' + item.text);
+          button.style.left = box.x * 100 + '%';
+          button.style.top = box.y * 100 + '%';
+          button.style.width = Math.min(1 - box.x, box.w) * 100 + '%';
+          button.style.height = Math.min(1 - box.y, box.h) * 100 + '%';
+          button.onclick = () => speak(index);
+          wrap.appendChild(button);
+        }
+        const chunk = document.createElement('button');
+        chunk.type = 'button';
+        chunk.className = 'sr-chunk';
+        chunk.dataset.index = index;
+        chunk.textContent = item.text;
+        chunk.onclick = () => speak(index);
+        list.appendChild(chunk);
+      });
+    }
+
+    const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+
+    function sharePageHtml({ title, image, chunks, audio, voice, rate, missing }) {
+      const located = chunks.some((item) => item.boxes.length);
+      const payload = JSON.stringify({ chunks, audio, rate, rates: RATES }).replace(/</g, '\\u003c');
+      return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${escapeHtml(title)}</title>
+<style>${SHARE_CSS}</style>
+</head>
+<body>
+<header>
+<h1>${escapeHtml(title)}</h1>
+<nav>
+<button type="button" id="sr-view-image" aria-pressed="${located}">原图</button>
+<button type="button" id="sr-view-text" aria-pressed="${!located}">识别文字（${chunks.length}）</button>
+${located ? '<button type="button" id="sr-marks" aria-pressed="true">定位框</button>' : ''}
+<button type="button" id="sr-auto">自动朗读</button>
+<button type="button" id="sr-stop">停止朗读</button>
+<select id="sr-rate" aria-label="语速">${RATES.map((speed) => `<option value="${speed}"${speed === rate ? ' selected' : ''}>${speed === 1 ? '1× 标准' : speed + '×'}</option>`).join('')}</select>
+</nav>
+<div id="sr-status" role="status"></div>
+</header>
+<main id="sr-main" data-view="${located ? 'image' : 'text'}" data-marks="true">
+<div id="sr-image"><img src="${image}" alt="点读页面"></div>
+<div id="sr-text"></div>
+</main>
+<footer>点读学习助手导出 · 音色：${escapeHtml(voice)}${missing ? ` · ${missing} 句没有预置音频，改用本机语音` : ''}</footer>
+<script type="application/json" id="sr-data">${payload}</script>
+<script>(${shareRuntime.toString()})();</script>
+</body>
+</html>`;
+    }
+
     function HistoryThumbnail({ image, title, disabled, onOpen }) {
       const [src, setSrc] = useState(null);
       useEffect(() => {
@@ -373,6 +574,9 @@ window.__ModuleLoader__.load({
       const [caching, setCaching] = useState(false);
       const [confirmClear, setConfirmClear] = useState(false);
       const [audioCount, setAudioCount] = useState(null);
+      const [exporting, setExporting] = useState(false);
+      const [exportNotice, setExportNotice] = useState('');
+      const exportRef = useRef(null);
       const audioRevision = React.useSyncExternalStore(subscribeAudioCache, getAudioCacheRevision);
       const countableVoice = VOICES.some(({ id }) => id === voiceId && id !== 'local');
       const audioTotal = countableVoice ? cacheableTexts(chunks).length : 0;
@@ -417,7 +621,7 @@ window.__ModuleLoader__.load({
       useEffect(() => () => { autoReadRef.current = null; releasePlayback(); }, []);
       useEffect(() => {
         mountedRef.current = true;
-        return () => { mountedRef.current = false; cacheRef.current?.abort(); cacheRef.current = null; };
+        return () => { mountedRef.current = false; cacheRef.current?.abort(); cacheRef.current = null; exportRef.current?.abort(); exportRef.current = null; };
       }, []);
       useEffect(() => {
         if (!preview) { setImageUrl(null); return; }
@@ -601,6 +805,81 @@ window.__ModuleLoader__.load({
         }
       }, [autoAudio, countableVoice, audioTotal, busy, showHistory, chunks, voiceId, ocrTiming, preview]);
 
+      // Missing sentence audio is synthesized on demand (and kept in the cache),
+      // so the shared page never calls DSH or the TTS service from WeChat.
+      const cancelExport = (notice = '') => {
+        exportRef.current?.abort();
+        exportRef.current = null;
+        setExporting(false);
+        setExportNotice(notice);
+      };
+      const exportShare = async () => {
+        const current = getReading();
+        if (!preview || !chunks.length || current.busy || exportRef.current) return;
+        stop();
+        const voice = VOICES.find(({ id }) => id === voiceId && id !== 'local') || VOICES[0];
+        const texts = cacheableTexts(chunks);
+        const controller = new AbortController();
+        exportRef.current = controller;
+        setExporting(true);
+        setExportNotice('');
+        let done = 0;
+        let failed = 0;
+        let next = 0;
+        const audio = {};
+        const progress = () => setExportNotice(texts.length ? `正在准备分享音频 ${done + failed} / ${texts.length}（${voice.label}）…` : '正在生成分享页…');
+        const worker = async () => {
+          while (next < texts.length && !controller.signal.aborted) {
+            const text = texts[next++];
+            try {
+              const id = audioKey(voice.id, text);
+              let blob = await cachedAudio(id);
+              if (!blob) {
+                blob = await requestAudio(voice.id, text, controller.signal);
+                controller.signal.throwIfAborted();
+                saveAudio(id, blob).catch(() => {});
+              }
+              audio[text] = await blobToDataUrl(blob);
+              done++;
+            } catch (error) {
+              if (controller.signal.aborted) return;
+              failed++;
+            }
+            progress();
+          }
+        };
+        progress();
+        await Promise.all(Array.from({ length: Math.min(audioConcurrency, texts.length) }, worker));
+        if (exportRef.current !== controller) return;
+        try {
+          const image = await blobToDataUrl(preview);
+          if (exportRef.current !== controller) return;
+          const title = pdf ? `${pdf.title} 第 ${pdf.page} 页` : current.imageRecord?.title || '点读页';
+          const html = sharePageHtml({
+            title, image, voice: voice.label, rate, missing: failed,
+            chunks: chunks.map((item) => ({ text: item.text, speak: item.kind === 'pinyin' ? '' : spokenText(item).trim(), boxes: sentenceBoxes(item) })),
+            audio
+          });
+          const name = title.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || '点读页';
+          const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `${name}.html`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          exportRef.current = null;
+          setExporting(false);
+          setExportNotice(`已导出「${name}.html」${failed ? `，${failed} 句没有音频，分享页中改用本机语音` : ''}。把文件放进仓库 share/ 目录并推送，即可得到可在微信打开的链接。`);
+        } catch (error) {
+          if (exportRef.current !== controller) return;
+          exportRef.current = null;
+          setExporting(false);
+          setExportNotice(`导出失败：${error?.message || '无法读取页面图片'}`);
+        }
+      };
+
       const recognize = async (file, pdfPage, mode = getReading().textTest ? 'text' : 'located', benchmarkOnly = false) => {
         const started = performance.now();
         const timings = [];
@@ -638,12 +917,7 @@ window.__ModuleLoader__.load({
         setStatus(mode === 'text' ? '正在测试仅识别文字（不生成坐标）…' : '当前 DSH 大模型正在解析图片…');
         try {
           begin('encode');
-          const data = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-          });
+          const data = (await blobToDataUrl(file)).split(',')[1] || '';
           end();
           begin('requestJson');
           const body = JSON.stringify({ mediaType: file.type, name: file.name, data, mode });
@@ -805,6 +1079,7 @@ window.__ModuleLoader__.load({
         if (getReading().busy) return;
         stop();
         cancelCache();
+        cancelExport();
         setConfirmClear(false);
         if (inputRef.current) inputRef.current.value = '';
         clearReading();
@@ -974,6 +1249,7 @@ window.__ModuleLoader__.load({
           ),
           !showHistory && (!image || busy || error || !chunks.length) && h('div', { className: 'scan-reader__status', role: 'status', 'data-tone': error ? 'error' : undefined }, status),
            !showHistory && storageNotice && h('div', { className: 'scan-reader__status', role: 'status' }, storageNotice),
+           !showHistory && exportNotice && h('div', { className: 'scan-reader__status', role: 'status' }, exportNotice),
            !showHistory && !focusReading && h('details', { className: 'scan-reader__status' },
              h('summary', null, `图片识别测速${textTest ? ' · 仅文字已开启' : ''}`),
              h('div', { style: { maxHeight: 'min(175px, 24vh)', overflowY: 'auto' } },
@@ -1003,7 +1279,12 @@ window.__ModuleLoader__.load({
             image && button('原图', { 'aria-pressed': view === 'image', onClick: () => switchView('image') }),
             button(`识别文字（${chunks.length}）`, { 'aria-pressed': view === 'text', onClick: () => switchView('text') }),
             view === 'image' && located && button('定位框', { 'aria-pressed': marks, onClick: () => setMarks((value) => !value) })
-          ))
+          ),
+          preview && chunks.length > 0 && h('div', { className: 'scan-reader__row', role: 'group', 'aria-label': '分享' },
+            button(exporting ? '导出中…' : '导出分享页', { disabled: busy || exporting, title: '把当前页和朗读音频打包成一个 HTML 文件；上传到静态托管后，可在微信中打开并点读', onClick: exportShare }),
+            exporting && button('取消导出', { onClick: () => cancelExport('已取消导出。') })
+          )
+          )
         ),
         h('div', { className: 'scan-reader__body', ref: bodyRef, tabIndex: 0, 'aria-label': '点读内容，可粘贴图片',
           onPointerDown: (event) => {

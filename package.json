@@ -13,6 +13,9 @@
   ],
   "license": "MIT",
   "type": "module",
+  "scripts": {
+    "share": "bash scripts/share.sh"
+  },
   "engines": {
     "dsh": "^0.4.0-rc.1"
   },
