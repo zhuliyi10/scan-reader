@@ -44,7 +44,15 @@ sudo apt-get install poppler-utils
 
 ## 安装
 
-### 方式一：通过 DSH 插件管理器安装（推荐）
+### 方式一：从 npm 安装（推荐，支持插件中心一键安装）
+
+```bash
+dsh plugin --profile web add dsh-scan-reader
+```
+
+安装完成后重启 DSH（或刷新页面）。也可以在 DSH 的 **Plugins（插件）** 页面搜索 `dsh-scan-reader` 一键安装。
+
+### 方式二：通过 DSH 插件管理器填写 Git 仓库安装
 
 1. 启动 DSH Web，打开侧边栏的 **Plugins（插件）** 页面。
 2. 点击右上角 **Add plugin（添加插件）**。
@@ -54,7 +62,7 @@ sudo apt-get install poppler-utils
 4. 点击 **Install** 安装。安装完成后如出现 **Enable now**，点击启用；否则在插件列表中找到「点读学习助手」并开启。
 5. 刷新页面。左侧边栏的插件列表（「插件」「插件市场」等入口所在分组）中出现「点读学习助手」即表示安装成功。
 
-### 方式二：克隆源码后本地安装
+### 方式三：克隆源码后本地安装
 
 ```bash
 git clone https://github.com/zhuliyi10/scan-reader.git
@@ -64,13 +72,24 @@ pwd   # 记下绝对路径，例如 /Users/leon/AILearn/scan-reader
 
 然后在 **Plugins → Add plugin** 中填入上面的绝对路径并安装、启用。本地目录以链接方式安装，修改源码后重新启用插件（或重启 DSH）即可加载新版本。
 
-### 方式三：命令行从 GitHub 安装
+### 方式四：命令行从 GitHub 安装
 
 ```bash
 dsh plugin --profile web add github:zhuliyi10/scan-reader
 ```
 
 安装完成后重启 DSH（或按宿主提示刷新页面）。
+
+### 发布到 npm（维护者）
+
+> 仅维护者需要；普通用户直接按上面的方式安装即可。
+
+```bash
+npm login                      # 首次发布需要先登录 npm 账号
+npm publish                    # 按 package.json 的 name=dsh-scan-reader 发布到 registry.npmjs.org
+```
+
+发布后，DSH 内的「插件中心」即可通过 `dsh plugin --profile web add dsh-scan-reader` 一键安装。
 
 ## 使用说明
 
