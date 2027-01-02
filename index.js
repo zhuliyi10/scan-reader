@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { lookup } from 'node:dns/promises';
 
 /** Host half: same-origin PDF rendering and OCR backed by DSH's configured model. */
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
@@ -6,6 +7,15 @@ const ROUTE = '/scan-reader/ocr';
 const GITHUB_API = 'https://api.github.com';
 const GITHUB_RELAY_BODY_BYTES = 30 * 1024 * 1024;
 const GITHUB_PATH = /^\/[A-Za-z0-9._~%!$&'()*+,;=:@/?-]+$/;
+const PRIVATE_IP = /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.)|^172\.(?:1[6-9]|2\d|3[01])\./;
+// Refuses loopback / link-local / private-range hostnames and literal IPv6
+// (the relay must never reach the host's own network).
+function isPrivateHostname(hostname) {
+  const name = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (name === 'localhost' || name.endsWith('.localhost') || name === '::1') return true;
+  if (name.includes(':')) return true;
+  return PRIVATE_IP.test(name);
+}
 export const inject = ['webServer', 'attachments', 'llm', 'agentDefaultModel'];
 
 function normalizeSentence(item) {
@@ -101,26 +111,13 @@ export function apply(ctx) {
         sendJson(res, 405, { error: 'POST required' });
         return;
       }
-      const timings = [];
-      const started = performance.now();
-      let stage = started;
-      const mark = (name) => {
-        const now = performance.now();
-        timings.push([name, now - stage]);
-        stage = now;
-      };
       const reply = (status, payload) => {
-        mark('render');
         const json = JSON.stringify(payload);
-        mark('serialize');
-        timings.push(['host', stage - started]);
-        res.setHeader('Server-Timing', timings.map(([name, ms]) => `${name};dur=${ms.toFixed(2)}`).join(', '));
         res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(json);
       };
       try {
         const raw = await readBody(req);
-        mark('body');
         if (raw === null) {
           reply(413, { error: 'image too large' });
           return;
@@ -128,12 +125,9 @@ export function apply(ctx) {
         const body = JSON.parse(raw.toString('utf8'));
         const mediaType = body?.mediaType;
         const data = body?.data;
-        const mode = body?.mode ?? 'located';
-        mark('validate');
-        if (mode !== 'located' && mode !== 'text') return reply(400, { error: '无效的识别模式' });
+        const mode = 'located';
         if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mediaType) || typeof data !== 'string' || data.length === 0) { reply(400, { error: '请上传 PNG、JPEG、WebP 或 GIF 图片' }); return; }
         const admitted = await ctx.attachments.admitPromptContent([{ type: 'image', mediaType, data, name: typeof body.name === 'string' ? body.name.slice(0, 120) : 'scan' }]);
-        mark('attachment');
         const image = admitted.find((part) => part.type === 'image');
         if (!image) throw new Error('附件解析失败');
         const selection = ctx.agentDefaultModel.currentSelection();
@@ -143,19 +137,16 @@ export function apply(ctx) {
           ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
           maxTokens: 4096
         });
-        mark('prepare');
         let text = '';
         let failure = null;
         for await (const chunk of prepared.stream({
           ...prepared.config,
-           system: mode === 'text'
-             ? '你是点读 OCR 助手。保留图片原文及阅读顺序，不解释、不总结、不补写。只输出 JSON 数组，每项格式为 {"text":"从句首到句末的完整原文"}，不输出框或坐标。正文必须按完整句子分项，不按印刷行分项：逗号、顿号、分号、冒号和换行不是句末，跨行的句子合为一项。通常以句号、问号、感叹号等句末标点分句；不要把标题、作者或不同段落并入正文句子，不补写图片之外的文字。汉字对应的拼音注音不单列，也不拼进 text。独立拼音保留原文并标记 "kind":"pinyin"，不要猜写汉字。外语正文照常保留。不要输出 Markdown。'
-             : '你是点读 OCR 助手。保留图片原文及阅读顺序，不解释、不总结、不补写。只输出 JSON 数组，每项格式为 {"text":"从句首到句末的完整原文","boxes":[{"x":0.1,"y":0.2,"w":0.4,"h":0.05}]}。正文必须按完整句子分项，不按印刷行分项：逗号、顿号、分号、冒号和换行不是句末，跨行的句子合为一项。通常以句号、问号、感叹号等句末标点分句；不要把标题、作者或不同段落并入正文句子，不补写图片之外的文字。定位规则：① 先辨认实际印刷行，再把每行中属于同一句的片段归到该句的 boxes，按阅读顺序排列。跨三行的句子要给三个框，不漏掉末行；同一行有上一句结尾和下一句开头时，按实际字界拆成两个框，不能共用整行框。② 以该片段的正文为准：左右贴住首字符和末字符，上下覆盖完整字形，不把缩进、行尾空白或相邻行算进去。有对应汉字的拼音注音与该片段汉字同框，不单列、不拼进 text，也不能只框拼音而漏掉汉字。③ 先确定片段的左、上、右、下边界，再计算坐标：x = 左边界 / 整图宽度，y = 上边界 / 整图高度，w = (右边界 - 左边界) / 整图宽度，h = (下边界 - 上边界) / 整图高度。原点是整张输入图的左上角，所有值归一化到 0 至 1，不以段落或局部裁剪区域为基准。独立拼音保留原文并标记 "kind":"pinyin"，不要猜写汉字。外语正文照常保留。不要输出 Markdown。',
+          system: '你是点读 OCR 助手。保留图片原文及阅读顺序，不解释、不总结、不补写。只输出 JSON 数组，每项格式为 {"text":"从句首到句末的完整原文","boxes":[{"x":0.1,"y":0.2,"w":0.4,"h":0.05}]}。正文必须按完整句子分项，不按印刷行分项：逗号、顿号、分号、冒号和换行不是句末，跨行的句子合为一项。通常以句号、问号、感叹号等句末标点分句；不要把标题、作者或不同段落并入正文句子，不补写图片之外的文字。定位规则：① 先辨认实际印刷行，再把每行中属于同一句的片段归到该句的 boxes，按阅读顺序排列。跨三行的句子要给三个框，不漏掉末行；同一行有上一句结尾和下一句开头时，按实际字界拆成两个框，不能共用整行框。② 以该片段的正文为准：左右贴住首字符和末字符，上下覆盖完整字形，不把缩进、行尾空白或相邻行算进去。有对应汉字的拼音注音与该片段汉字同框，不单列、不拼进 text，也不能只框拼音而漏掉汉字。③ 先确定片段的左、上、右、下边界，再计算坐标：x = 左边界 / 整图宽度，y = 上边界 / 整图高度，w = (右边界 - 左边界) / 整图宽度，h = (下边界 - 上边界) / 整图高度。原点是整张输入图的左上角，所有值归一化到 0 至 1，不以段落或局部裁剪区域为基准。独立拼音保留原文并标记 "kind":"pinyin"，不要猜写汉字。外语正文照常保留。不要输出 Markdown。',
           messages: [{
             role: 'user',
             content: [{
               type: 'text',
-               text: mode === 'text' ? '请按完整句子转录图片文字，不要输出定位框或坐标。' : '请按完整句子转录图片文字，为句子在原图上的每一行片段分别标框。'
+              text: '请按完整句子转录图片文字，为句子在原图上的每一行片段分别标框。'
             }, {
               type: 'image',
               attachment: image.attachment
@@ -163,14 +154,12 @@ export function apply(ctx) {
           }]
         })) {
           if (chunk.type === 'text-delta' && chunk.text) {
-            if (!text) mark('first-text');
             text += chunk.text;
           }
           if (chunk.type === 'finish' && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
             failure = chunk.reason.failure ?? { code: 'LLM_ERROR', message: '模型解析失败' };
           }
         }
-        mark(text ? 'remaining-stream' : 'stream-no-text');
         if (failure) {
           reply(502, { error: failure.message || '模型解析失败', code: failure.code });
           return;
@@ -185,10 +174,8 @@ export function apply(ctx) {
           const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, '$1'));
           if (Array.isArray(parsed)) {
             chunks = parsed.map(normalizeSentence).filter(Boolean);
-            if (mode === 'text') chunks = chunks.map(({ boxes: _boxes, ...item }) => item);
           }
         } catch (_) {}
-        mark('result');
         reply(200, {
           text: chunks ? chunks.map((item) => item.text).join('\n') : rawText,
           chunks: chunks?.length ? chunks : undefined,
@@ -198,7 +185,6 @@ export function apply(ctx) {
           mode
         });
       } catch (error) {
-        mark('interrupted');
         reply(500, { error: error instanceof Error ? error.message : '模型解析失败' });
       }
     }
@@ -260,4 +246,69 @@ export function apply(ctx) {
       }
     }
   }), 'scan-reader: GitHub relay route');
+
+  // Custom TTS relay: the web page cannot call arbitrary TTS services under
+  // CSP connect-src 'self', so the owner's browser sends the request here and
+  // the host forwards it to the user-provided https URL. The authorization
+  // value is passed through per request and never stored. HTTPS-only plus
+  // private-address checks keep this from reaching the host's own network.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: '/scan-reader/tts', auth: 'required',
+    async handler(req, res, peer) {
+      if (peer?.principal?.kind !== 'owner') return sendJson(res, 403, { error: 'owner access required' });
+      if (req.method !== 'POST') { res.setHeader('allow', 'POST'); return sendJson(res, 405, { error: 'POST required' }); }
+      let body = null;
+      try {
+        const raw = await readBody(req, 128 * 1024);
+        if (raw === null) return sendJson(res, 413, { error: '合成请求过大' });
+        body = JSON.parse(raw.toString('utf8'));
+      } catch (_) { return sendJson(res, 400, { error: '无效的合成请求' }); }
+      const url = body?.url;
+      const authorization = body?.authorization;
+      const payload = body?.payload;
+      if (typeof url !== 'string' || url.length === 0 || url.length > 2048) return sendJson(res, 400, { error: '请填写自定义 TTS 服务 URL' });
+      let target = null;
+      try { target = new URL(url); } catch (_) {}
+      if (!target || target.protocol !== 'https:') return sendJson(res, 400, { error: '仅支持 https:// 开头的服务 URL' });
+      if (target.username || target.password) return sendJson(res, 400, { error: 'URL 不能包含用户名或密码' });
+      if (isPrivateHostname(target.hostname)) return sendJson(res, 400, { error: '服务 URL 不能指向本机或内网地址' });
+      if (typeof authorization !== 'string' || authorization.length > 500) return sendJson(res, 400, { error: '鉴权头无效' });
+      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return sendJson(res, 400, { error: '请求体无效' });
+      const payloadJson = JSON.stringify(payload);
+      if (payloadJson.length > 64 * 1024) return sendJson(res, 413, { error: '请求体过大' });
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      res.once('close', abort);
+      const timer = setTimeout(abort, 90000);
+      try {
+        // Resolve before connecting so a public hostname cannot redirect the
+        // relay into a private address (DNS rebinding).
+        const address = (await lookup(target.hostname, { signal: controller.signal })).address;
+        if (PRIVATE_IP.test(address) || address === '::1' || address.toLowerCase().startsWith('fe80:')) return sendJson(res, 400, { error: '服务 URL 解析到了本机或内网地址' });
+        const upstream = await fetch(target.href, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(authorization ? { authorization } : {})
+          },
+          body: payloadJson,
+          redirect: 'error',
+          signal: controller.signal
+        });
+        const text = await upstream.text();
+        if (text.length > 8 * 1024 * 1024) return sendJson(res, 502, { error: '自定义 TTS 返回过大' });
+        res.statusCode = upstream.status;
+        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.setHeader('cache-control', 'no-store');
+        res.end(text || 'null');
+      } catch (error) {
+        if (res.destroyed) return;
+        if (error?.name === 'TimeoutError') return sendJson(res, 504, { error: '连接自定义 TTS 服务超时，请稍后重试' });
+        sendJson(res, 502, { error: `无法连接自定义 TTS 服务：${error?.message || '网络错误'}` });
+      } finally {
+        clearTimeout(timer);
+        res.off('close', abort);
+      }
+    }
+  }), 'scan-reader: custom TTS relay route');
 }

@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
       .scan-reader__text{display:grid;gap:6px}.scan-reader__chunk{border:1px solid var(--sr-line);border-radius:8px;padding:9px 10px;background:transparent;color:inherit;font:inherit;line-height:1.55;text-align:start;overflow-wrap:anywhere;cursor:pointer}.scan-reader__chunk:hover,.scan-reader__chunk.active{background:var(--sr-hover)}.scan-reader__chunk.active{border-color:var(--sr-accent)}
       .scan-reader__history{display:grid;gap:8px}.scan-reader__history-card{min-width:0;border:1px solid var(--sr-line);border-radius:10px;padding:10px;display:grid;gap:7px}.scan-reader__history-card strong{overflow-wrap:anywhere;font-size:14px}.scan-reader__history-meta{color:var(--sr-muted);font-size:12px}.scan-reader__history-card input{box-sizing:border-box;min-width:0;width:100%;padding:6px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit}
       .scan-reader__history-heading{display:flex;align-items:center;gap:10px;min-width:0}.scan-reader__history-info{min-width:0;display:grid;gap:3px}.scan-reader__thumbnail{box-sizing:border-box;flex:none;width:64px;height:72px;display:grid;place-items:center;padding:3px;border:1px solid var(--sr-line);border-radius:7px;background:var(--sr-hover);color:var(--sr-muted);font:inherit;font-size:11px;cursor:pointer;overflow:hidden}.scan-reader__thumbnail img{display:block;width:100%;height:100%;min-height:0;object-fit:contain}.scan-reader__thumbnail:focus-visible{outline:2px solid var(--sr-accent);outline-offset:2px}.scan-reader__thumbnail:disabled{cursor:default}
-      .scan-reader__share{flex:1 1 100%;min-width:0;font-size:12px}.scan-reader__share>summary{width:fit-content;max-width:100%;box-sizing:border-box;padding:3px 7px;border:1px solid var(--sr-line);border-radius:8px;cursor:pointer}.scan-reader__share>summary:hover,.scan-reader__share[open]>summary{background:var(--sr-hover)}.scan-reader__share-options{display:grid;gap:6px;padding:7px;margin-block-start:4px;border:1px solid var(--sr-line);border-radius:8px}.scan-reader__share-options input{box-sizing:border-box;min-width:0;width:100%;padding:5px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit}.scan-reader__share-link{box-sizing:border-box;min-width:0;flex:1 1 160px;padding:5px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit;font-size:12px}
+      .scan-reader__share{flex:1 1 100%;min-width:0;font-size:12px}.scan-reader__share>summary{width:fit-content;max-width:100%;box-sizing:border-box;padding:3px 7px;border:1px solid var(--sr-line);border-radius:8px;cursor:pointer}.scan-reader__share>summary:hover,.scan-reader__share[open]>summary{background:var(--sr-hover)}.scan-reader__share-options{display:grid;gap:6px;padding:7px;margin-block-start:4px;border:1px solid var(--sr-line);border-radius:8px}.scan-reader__share-options input{box-sizing:border-box;min-width:0;width:100%;padding:5px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit}.scan-reader__share-options textarea{box-sizing:border-box;min-width:0;width:100%;min-height:110px;padding:5px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit;font-size:12px;resize:vertical}.scan-reader__share-link{box-sizing:border-box;min-width:0;flex:1 1 160px;padding:5px 8px;color:inherit;background:var(--sr-bg);border:1px solid var(--sr-line);border-radius:6px;font:inherit;font-size:12px}
     `;
 
     function splitText(text) {
@@ -69,6 +69,7 @@ window.__ModuleLoader__.load({
       { id: 'zh-CN-YunxiNeural', label: '云希 · 普通话男声' },
       { id: 'zh-CN-YunyangNeural', label: '云扬 · 普通话男声' },
       { id: 'en-US-JennyNeural', label: 'Jenny · 美式英语女声' },
+      { id: 'custom', label: '自定义 TTS 服务' },
       { id: 'local', label: '本机语音 · 自动匹配' }
     ];
     const VOICE_KEY = 'dsh-scan-reader.voice';
@@ -145,7 +146,9 @@ window.__ModuleLoader__.load({
       }),
     };
 
-    const audioKey = (voice, text) => JSON.stringify(['edge', voice, text]);
+    // The custom voice cache key must include the config: changing the URL or
+    // template must not reuse audio synthesized with the old settings.
+    const audioKey = (voice, text) => JSON.stringify(voice === 'custom' ? ['custom', readCustomTts(), text] : ['edge', voice, text]);
     const cacheableTexts = (items) => [...new Set(items.filter((item) => item.kind !== 'pinyin').map(spokenText).filter((text) => /[\p{L}\p{N}]/u.test(text)))];
     const audioCacheListeners = new Set();
     let audioCacheRevision = 0;
@@ -159,6 +162,7 @@ window.__ModuleLoader__.load({
     }
 
     async function requestAudio(voice, text, signal) {
+      if (voice === 'custom') return requestCustomAudio(text, signal);
       const response = await fetch('/dsh-tts/preview', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ provider: 'edge', voice, text }),
@@ -211,6 +215,73 @@ window.__ModuleLoader__.load({
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(blob);
     });
+
+    // Custom TTS voice: the user provides any https TTS endpoint plus a JSON
+    // request template. The page CSP only allows same-origin requests, so the
+    // call goes through the host relay at /scan-reader/tts; the authorization
+    // header is sent per request and only ever kept in localStorage.
+    const CUSTOM_TTS_KEY = 'dsh-scan-reader.custom-tts';
+    // Everything is blank by default; the user fills in their own endpoint,
+    // authorization header and request template. __TEXT__ / __TEXT_ESCAPED__
+    // are replaced with the sentence, __REQID__ with a fresh request id.
+    const DEFAULT_CUSTOM_TTS = {
+      url: '',
+      authorization: '',
+      template: ''
+    };
+    function readCustomTts() {
+      const config = { ...DEFAULT_CUSTOM_TTS };
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(CUSTOM_TTS_KEY) || 'null');
+        for (const key of Object.keys(config)) {
+          if (typeof saved?.[key] === 'string' && saved[key]) config[key] = saved[key];
+        }
+      } catch {}
+      return config;
+    }
+    const saveCustomTts = (config) => {
+      try { window.localStorage.setItem(CUSTOM_TTS_KEY, JSON.stringify(config)); } catch {}
+    };
+
+    async function requestCustomAudio(text, signal) {
+      const config = readCustomTts();
+      if (!config.url) throw new Error('请先填写自定义 TTS 的服务 URL');
+      if (!config.template) throw new Error('请先填写自定义 TTS 的请求体 JSON 模板');
+      const literal = (value) => JSON.stringify(value).slice(1, -1);
+      const escaped = literal(text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+      const body = config.template
+        .replaceAll('__TEXT_ESCAPED__', escaped)
+        .replaceAll('__TEXT__', literal(text))
+        .replaceAll('__REQID__', literal(crypto.randomUUID()));
+      let payload;
+      try { payload = JSON.parse(body); } catch { throw new Error('自定义 TTS 的请求体模板不是有效 JSON'); }
+      let response;
+      try {
+        response = await fetch('/scan-reader/tts', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url: config.url, authorization: config.authorization, payload }),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(60000)])
+        });
+      } catch (error) {
+        if (error?.name === 'TimeoutError') throw new Error('自定义 TTS 合成超时，请稍后重试');
+        throw new Error(`无法访问点读助手的转发服务：${error?.message || error}`);
+      }
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result) {
+        const detail = String(result?.error || result?.message || '');
+        if (response.status === 429 || /\b429\b|rate.?limit|限流/i.test(detail)) throw new Error('自定义 TTS 被限流，可降低并发后重试');
+        throw new Error(detail || `自定义 TTS 接口失败（HTTP ${response.status}）`);
+      }
+      const base64 = typeof result.data === 'string' && result.data ? result.data
+        : typeof result.audioBase64 === 'string' && result.audioBase64 ? result.audioBase64 : null;
+      if (!base64) {
+        const detail = String(result.message || result.error || '');
+        throw new Error(detail ? `自定义 TTS 未返回音频：${detail}` : '自定义 TTS 未返回可播放的音频');
+      }
+      const mime = typeof result.mime === 'string' && result.mime ? result.mime : 'audio/wav';
+      return new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: mime });
+    }
 
     // A shared page is one HTML file with the image, sentences and
     // pre-synthesized audio inlined, so it needs no DSH and opens in WeChat.
@@ -647,7 +718,7 @@ jobs:
     let reading = {
       preview: null, chunks: [], status: '上传图片或扫描件开始识别', busy: false,
       error: false, view: 'image', marks: true, showHistory: false,
-      storageNotice: '', pdf: null, imageRecord: null, focusReading: false, ocrTiming: null, ocrBench: null, textTest: false, historyNotice: ''
+      storageNotice: '', pdf: null, imageRecord: null, focusReading: false, historyNotice: ''
     };
     let readingScrollTop = 0;
     const readingListeners = new Set();
@@ -675,30 +746,18 @@ jobs:
     const setPdf = changeReading('pdf');
     const setImageRecord = changeReading('imageRecord');
     const setFocusReading = changeReading('focusReading');
-    const setOcrTiming = changeReading('ocrTiming');
-    const setOcrBench = changeReading('ocrBench');
-    const setTextTest = changeReading('textTest');
     const clearReading = (notice = '', scrollTop = 0) => {
       reading = {
         preview: null, chunks: [], status: '上传图片或扫描件开始识别', busy: false,
         error: false, view: 'image', marks: true, showHistory: false,
-        storageNotice: notice, pdf: null, imageRecord: null, focusReading: false, ocrTiming: null, ocrBench: null, textTest: false, historyNotice: ''
+        storageNotice: notice, pdf: null, imageRecord: null, focusReading: false, historyNotice: ''
       };
       readingScrollTop = scrollTop;
       readingListeners.forEach((listener) => listener());
     };
-    const seconds = (ms) => (ms / 1000).toFixed(3);
-    const timingLabels = {
-      encode: '浏览器读取并编码图片', requestJson: '打包上传请求', request: '请求发出到收到响应头（含后端）',
-      body: '后端接收请求体', validate: '后端解析和校验请求', attachment: '附件预处理', prepare: '准备模型调用',
-      'first-text': '模型调用到首段文字', 'remaining-stream': '首段文字到输出结束',
-      'stream-no-text': '模型调用（未返回文字）', result: '解析识别结果和坐标', serialize: '后端打包响应',
-      interrupted: '失败前未完成的阶段', host: '后端合计', download: '接收响应体并解析 JSON',
-      publish: '前端处理并提交点读区域', total: '开始识别到提交结果', history: '写入学习记录'
-    };
 
     function ReaderPanel() {
-      const { preview, chunks, status, busy, error, view, marks, showHistory, storageNotice, pdf, focusReading, ocrTiming, ocrBench, textTest, historyNotice } =
+      const { preview, chunks, status, busy, error, view, marks, showHistory, storageNotice, pdf, focusReading, historyNotice } =
         React.useSyncExternalStore(subscribeReading, getReading);
       const [imageUrl, setImageUrl] = useState(null);
       const image = imageUrl?.preview === preview ? imageUrl?.url : null;
@@ -726,6 +785,7 @@ jobs:
       const [lastShare, setLastShare] = useState(null);
       const [shareTest, setShareTest] = useState('');
       const [shareTesting, setShareTesting] = useState(false);
+      const [customTts, setCustomTts] = useState(readCustomTts);
       // A share link and the cached build belong to one page; switching to
       // another page must not show the previous page's link or reuse its build.
       const sharePageRef = useRef(null);
@@ -817,6 +877,7 @@ jobs:
         const specificLocal = voiceId.startsWith(LOCAL_VOICE_PREFIX);
         const local = specificLocal || voiceId === 'local';
         const name = selected.label.split(' · ')[0];
+        const onlineLabel = voiceId === 'custom' ? '自定义 TTS' : `Edge TTS「${name}」`;
         const announce = (message) => setSpeechNotice(sequence ? `自动朗读 ${sequence.position + 1}/${sequence.items.length} · ${message}` : message);
         const finish = (message = '') => {
           if (playbackRef.current !== job) return;
@@ -833,7 +894,7 @@ jobs:
           setSpeechNotice(message);
         };
         if (!local) {
-        announce(`正在准备 Edge TTS「${name}」音频…`);
+        announce(`正在准备 ${onlineLabel} 音频…`);
         try {
           const cached = await cachedAudio(audioKey(selected.id, text));
           if (playbackRef.current !== job) return;
@@ -845,14 +906,14 @@ jobs:
           job.audio.playbackRate = rateRef.current;
           job.audio.preservesPitch = true;
           job.audio.onended = () => finish();
-          job.audio.onerror = () => finish(`「${name}」音频播放失败，请再点一次重试。`);
+          job.audio.onerror = () => finish(`${onlineLabel} 音频播放失败，请再点一次重试。`);
           await job.audio.play();
-          if (playbackRef.current === job) announce(`正在朗读 · ${cached ? '已缓存' : 'Edge TTS'}「${name}」`);
+          if (playbackRef.current === job) announce(`正在朗读 · ${cached ? '已缓存' : onlineLabel}`);
           return;
         } catch (error) {
           if (playbackRef.current !== job) return;
           if (job.audio || error?.name === 'NotAllowedError') {
-            finish(`浏览器未能播放「${name}」音频，请再点一次重试。`);
+            finish(`浏览器未能播放 ${onlineLabel} 音频，请再点一次重试。`);
             return;
           }
         }
@@ -873,7 +934,7 @@ jobs:
         utterance.onend = () => finish();
         utterance.onerror = () => finish('本机语音未能朗读，请选择其他音色或稍后重试。');
         job.utterance = utterance;
-        announce(local ? `正在朗读 · ${voice.name}` : `「${name}」暂不可用，改用本机语音。`);
+        announce(local ? `正在朗读 · ${voice.name}` : `${onlineLabel} 暂不可用，改用本机语音。`);
         try { synthesis.speak(utterance); }
         catch { finish('本机语音未能朗读，请选择其他音色或稍后重试。'); }
       };
@@ -960,10 +1021,10 @@ jobs:
       // OCR, PDF navigation and history all publish the same visible page state.
       // A cache write or a progress update must not start another batch.
       useEffect(() => {
-        if (autoAudio && countableVoice && audioTotal && !busy && !showHistory && !cacheRef.current && !(ocrTiming?.file === preview && ocrTiming?.testOnly)) {
+        if (autoAudio && countableVoice && audioTotal && !busy && !showHistory && !cacheRef.current) {
           void cachePageAudio(chunks, voiceId);
         }
-      }, [autoAudio, countableVoice, audioTotal, busy, showHistory, chunks, voiceId, ocrTiming, preview]);
+      }, [autoAudio, countableVoice, audioTotal, busy, showHistory, chunks, voiceId]);
 
       // Missing sentence audio is synthesized on demand (and kept in the cache),
       // so the shared page never calls DSH or the TTS service from WeChat.
@@ -1081,25 +1142,17 @@ jobs:
         }
       };
 
-      const recognize = async (file, pdfPage, mode = getReading().textTest ? 'text' : 'located', benchmarkOnly = false) => {
-        const started = performance.now();
-        const timings = [];
-        const testOnly = benchmarkOnly || mode === 'text';
+      const updateCustomTts = (key) => (event) => {
+        const next = { ...customTts, [key]: event.target.value };
+        setCustomTts(next);
+        saveCustomTts(next);
+      };
+
+      const recognize = async (file, pdfPage, mode = 'located') => {
         const current = getReading();
         if (!file || current.busy) return;
-        const previousStatus = current.status;
-        const rerun = !benchmarkOnly && current.preview === file && current.chunks.length > 0;
+        const rerun = current.preview === file && current.chunks.length > 0;
         const imageRecord = !pdfPage && current.imageRecord?.image === file ? current.imageRecord : null;
-        let sample = null;
-        let failed = false;
-        let pending = null;
-        const begin = (name) => { pending = [name, performance.now()]; };
-        const end = () => {
-          if (pending) timings.push([pending[0], performance.now() - pending[1]]);
-          pending = null;
-        };
-        setOcrTiming(null);
-        setOcrBench((previous) => previous?.file === file ? { ...previous, [mode]: null } : null);
         stop();
         cancelCache();
         setBusy(true);
@@ -1107,61 +1160,36 @@ jobs:
         setStorageNotice('');
         setShowHistory(false);
         setConfirmClear(false);
-        if (!benchmarkOnly && !rerun) {
-          if (mode === 'text') setFocusReading(false);
+        if (!rerun) {
           setView('image');
           resetScroll();
           setChunks([]);
           setPreview(file);
           if (!imageRecord) setImageRecord(null);
         }
-        setStatus(mode === 'text' ? '正在测试仅识别文字（不生成坐标）…' : '当前 DSH 大模型正在解析图片…');
+        setStatus('当前 DSH 大模型正在解析图片…');
         try {
-          begin('encode');
           const data = (await blobToDataUrl(file)).split(',')[1] || '';
-          end();
-          begin('requestJson');
           const body = JSON.stringify({ mediaType: file.type, name: file.name, data, mode });
-          end();
-          begin('request');
           const response = await fetch('/scan-reader/ocr', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body
           });
-          end();
-          begin('download');
-          for (const metric of (response.headers.get('Server-Timing') || '').split(',')) {
-            const match = /^\s*([a-z-]+);dur=(\d+(?:\.\d+)?)\s*$/.exec(metric);
-            if (match && Object.hasOwn(timingLabels, match[1])) timings.push([match[1], Number(match[2])]);
-          }
           if (response.status === 401 || response.status === 403) throw new Error('没有权限调用图片解析，请确认已连接到拥有者会话后重试');
           const result = await response.json().catch(() => {
             if (response.ok) throw new Error('模型解析接口返回了无效的 JSON');
             return null;
           });
-          end();
           if (!response.ok) throw new Error(result?.error || `模型解析失败（${response.status}）`);
           if (!result || typeof result.text !== 'string') throw new Error('模型解析接口没有返回有效的识别结果');
-          if (result.mode !== mode && (mode === 'text' || result.mode != null)) throw new Error('当前后端未加载所选测试模式，暂不能对比耗时。');
-          begin('publish');
+          if (result.mode != null && result.mode !== mode) throw new Error('当前后端未加载所选识别模式。');
           const chunksFromModel = Array.isArray(result.chunks) ? result.chunks.filter((item) => typeof item?.text === 'string' && item.text.trim()) : [];
           const recognized = chunksFromModel.length ? chunksFromModel : splitText(result.text).map((text) => ({ text }));
           if (rerun && !recognized.length) throw new Error('没有识别到有效文字。');
-          if (!benchmarkOnly) {
-            if (!recognized.some((item) => sentenceBoxes(item).length)) setFocusReading(false);
-            loadText(result.text, recognized);
-          }
-          end();
-          timings.push(['total', performance.now() - started]);
-          const first = timings.find(([name]) => name === 'first-text')?.[1];
-          const remaining = timings.find(([name]) => name === 'remaining-stream')?.[1];
-          if (result.mode === mode) {
-            sample = { first, modelTotal: Number.isFinite(first + remaining) ? first + remaining : null, total: timings.at(-1)[1], provider: result.provider, model: result.model, reasoningEffort: result.reasoningEffort, count: recognized.length, chars: result.text.length, boxes: recognized.reduce((sum, item) => sum + sentenceBoxes(item).length, 0) };
-          }
-          if (benchmarkOnly) setStatus(previousStatus);
-          if (recognized.length && !testOnly) {
-            const historyStart = performance.now();
+          if (!recognized.some((item) => sentenceBoxes(item).length)) setFocusReading(false);
+          loadText(result.text, recognized);
+          if (recognized.length) {
             const recognizedPages = pdfPage ? new Map(pdfPage.recognized).set(pdfPage.page, { image: file, chunks: recognized }) : null;
             const record = pdfPage ? {
               kind: 'pdf', id: pdfPage.id, title: pdfPage.title, createdAt: pdfPage.createdAt,
@@ -1174,19 +1202,13 @@ jobs:
               if (pdfPage) setPdf({ ...pdfPage, recognized: recognizedPages, isDraft: false });
               else setImageRecord(record);
             } catch { setStorageNotice('本次仍可点读，但未能保存到学习记录；请检查浏览器存储空间或站点设置。'); }
-            timings.push(['history', performance.now() - historyStart]);
           }
-          if (rerun && !testOnly) setStorageNotice((notice) => notice || (pdfPage ? `已重新识别第 ${pdfPage.page} 页。` : '已重新识别当前图片。'));
+          if (rerun) setStorageNotice((notice) => notice || (pdfPage ? `已重新识别第 ${pdfPage.page} 页。` : '已重新识别当前图片。'));
         } catch (error) {
-          failed = true;
-          end();
-          timings.push(['total', performance.now() - started]);
           setError(true);
           const message = error instanceof Error ? error.message : '模型解析失败。';
           setStatus(rerun ? `${message} 已保留上次结果。` : message);
         } finally {
-          if (sample) setOcrBench((previous) => ({ ...(previous?.file === file ? previous : {}), file, [mode]: sample }));
-          if (timings.length) setOcrTiming({ file, timings, mode, failed, testOnly });
           setBusy(false);
         }
       };
@@ -1373,17 +1395,12 @@ jobs:
         button('上一页', { disabled: busy || pdf.page <= 1, onClick: () => showPdfPage(pdf, pdf.page - 1) }),
         h('span', { className: 'scan-reader__page-number' }, `${pdf.page} / ${pdf.total} 页`),
         button('下一页', { disabled: busy || pdf.page >= pdf.total, onClick: () => showPdfPage(pdf, pdf.page + 1) }),
-        button(chunks.length ? '重新识别本页' : '识别本页', { disabled: busy, onClick: () => recognize(pdf.preview, pdf, chunks.length ? 'located' : undefined) })
+        button(chunks.length ? '重新识别本页' : '识别本页', { disabled: busy, onClick: () => recognize(pdf.preview, pdf) })
       );
       const rerunCurrent = () => {
         if (!preview || busy) return;
-        recognize(preview, null, 'located');
+        recognize(preview, null);
       };
-      const bench = ocrBench?.file === preview ? ocrBench : null;
-      const paired = bench?.located && bench?.text;
-      const comparable = paired && ['provider', 'model', 'reasoningEffort'].every((key) => bench.located[key] === bench.text[key]) && bench.located.boxes > 0 && bench.text.count > 0 && Number.isFinite(bench.located.modelTotal) && Number.isFinite(bench.text.modelTotal);
-      const delta = (ms) => `${ms >= 0 ? '+' : '−'}${seconds(Math.abs(ms))} 秒`;
-      const duration = (ms) => Number.isFinite(ms) ? `${seconds(ms)} 秒` : '无数据';
 
       return h('div', { className: 'scan-reader__panel', onPaste: pasteImage },
         h('style', null, css),
@@ -1405,8 +1422,21 @@ jobs:
             h('details', { className: 'scan-reader__voices' },
               h('summary', null, `朗读音色：${currentVoice?.label || '已选本机音色暂不可用'}`),
               h('div', { className: 'scan-reader__voice-groups' },
-                h('details', null, h('summary', null, 'Edge'), h('div', { className: 'scan-reader__voice-list' }, VOICES.filter(({ id }) => id !== 'local').map(voiceButton))),
-                h('details', null, h('summary', null, '本机语音（离线）'), h('div', { className: 'scan-reader__voice-list' }, [VOICES.find(({ id }) => id === 'local'), ...localVoices].map(voiceButton)))
+                h('details', null, h('summary', null, 'Edge'), h('div', { className: 'scan-reader__voice-list' }, VOICES.filter(({ id }) => id !== 'local' && id !== 'custom').map(voiceButton))),
+                h('details', null, h('summary', null, '本机语音（离线）'), h('div', { className: 'scan-reader__voice-list' }, [VOICES.find(({ id }) => id === 'local'), ...localVoices].map(voiceButton))),
+                h('details', null, h('summary', null, '自定义'), h('div', { className: 'scan-reader__voice-list' }, [VOICES.find(({ id }) => id === 'custom')].map(voiceButton)))
+              ),
+              voiceId === 'custom' && h('div', { className: 'scan-reader__share-options' },
+                h('label', { className: 'scan-reader__row scan-reader__status' }, '服务 URL',
+                  h('input', { value: customTts.url, placeholder: 'https://…（你的 TTS 接口地址）', spellCheck: false, onChange: updateCustomTts('url') })
+                ),
+                h('label', { className: 'scan-reader__row scan-reader__status' }, '鉴权 Authorization（可选）',
+                  h('input', { value: customTts.authorization, placeholder: 'Bearer;粘贴令牌（留空则不带鉴权头）', spellCheck: false, autoComplete: 'off', onChange: updateCustomTts('authorization') })
+                ),
+                h('label', { className: 'scan-reader__row scan-reader__status', style: { alignItems: 'start' } }, '请求体 JSON 模板',
+                  h('textarea', { value: customTts.template, spellCheck: false, onChange: updateCustomTts('template') })
+                ),
+                h('div', { className: 'scan-reader__status' }, '朗读、缓存和分享都用这个接口合成音频。请求经 DSH 主机同源转发（/scan-reader/tts，仅 owner 可用），鉴权头只保存在当前浏览器。模板里 __TEXT__ 会被替换为句子文本，__TEXT_ESCAPED__ 为 XML 转义后的文本，__REQID__ 为随机请求 ID；响应需返回 JSON 的 data 或 audioBase64 字段（base64 音频）。')
               )
             ),
             h('label', { className: 'scan-reader__row scan-reader__status' }, '语速',
@@ -1417,7 +1447,7 @@ jobs:
             h('details', { className: 'scan-reader__cache' },
               h('summary', { title: cacheNotice || undefined }, '音频缓存', cacheSummary && h('span', { className: 'scan-reader__cache-count', role: 'status' }, ` · ${cacheSummary}`)),
               h('div', { className: 'scan-reader__cache-options' },
-              h('label', { className: 'scan-reader__row scan-reader__status', title: '仅支持 Edge 音色。开启后会主动发起合成请求，可能消耗服务额度。' },
+              h('label', { className: 'scan-reader__row scan-reader__status', title: '仅支持在线音色（Edge / 自定义 TTS）。开启后会主动发起合成请求，可能消耗服务额度。' },
               h('input', { type: 'checkbox', checked: autoAudio, disabled: busy || voiceId === 'local' || voiceId.startsWith(LOCAL_VOICE_PREFIX), onChange: (event) => {
                 const enabled = event.target.checked;
                 setAutoAudio(enabled);
@@ -1451,31 +1481,8 @@ jobs:
           !showHistory && (!image || busy || error || !chunks.length) && h('div', { className: 'scan-reader__status', role: 'status', 'data-tone': error ? 'error' : undefined }, status),
            !showHistory && storageNotice && h('div', { className: 'scan-reader__status', role: 'status' }, storageNotice),
            !showHistory && exportNotice && h('div', { className: 'scan-reader__status', role: 'status' }, exportNotice),
-           !showHistory && !focusReading && h('details', { className: 'scan-reader__status' },
-             h('summary', null, `图片识别测速${textTest ? ' · 仅文字已开启' : ''}`),
-             h('div', { style: { maxHeight: 'min(175px, 24vh)', overflowY: 'auto' } },
-             h('label', { className: 'scan-reader__row' }, h('input', { type: 'checkbox', checked: textTest, disabled: busy, onChange: (event) => setTextTest(event.target.checked) }), '仅文字测试（不生成坐标、不保存）'),
-             preview && h('div', { className: 'scan-reader__row' },
-               button('对当前图只认文字', { disabled: busy, onClick: () => recognize(preview, pdf, 'text', true) }),
-               button('对当前图重跑文字＋坐标', { disabled: busy, onClick: () => recognize(preview, pdf, 'located', true) })),
-             bench && ['text', 'located'].filter((mode) => bench[mode]).map((mode) => {
-               const { first, modelTotal, total, provider, model, reasoningEffort, count, chars, boxes } = bench[mode];
-               return h('div', { key: mode }, `${mode === 'text' ? '仅文字' : '文字＋坐标'}：模型调用到首段 ${duration(first)}，模型合计 ${duration(modelTotal)}，端到端 ${duration(total)}；${count} 段 / ${chars} 字符 / ${boxes} 个框；${provider}/${model}${reasoningEffort ? ` · ${reasoningEffort}` : ''}`);
-             }),
-             paired && h('div', null, comparable ? `文字＋坐标减去仅文字：首段 ${delta(bench.located.first - bench.text.first)}，模型合计 ${delta(bench.located.modelTotal - bench.text.modelTotal)}，端到端 ${delta(bench.located.total - bench.text.total)}（单次对照）${bench.located.chars !== bench.text.chars ? '；两组转录字符数不一致' : ''}` : '模型配置不匹配，或缺少有效识别结果、定位框或计时，不能直接对比。'))
-           ),
-           !showHistory && !focusReading && ocrTiming?.file === preview && h('details', { className: 'scan-reader__status' },
-             h('summary', null, `图片解析耗时${ocrTiming.failed ? '（失败前）' : ''} · ${(ocrTiming.timings.find(([name]) => name === 'total')[1] / 1000).toFixed(3)} 秒`),
-             h('ul', { style: { maxHeight: 'min(150px, 22vh)', overflowY: 'auto', marginBlock: '4px' } },
-               ocrTiming.timings.filter(([name]) => ['encode', 'requestJson', 'request', 'download', 'publish', 'history'].includes(name)).map(([name, ms]) => h('li', { key: name },
-                 `${name === 'history' ? '另计：' : ''}${timingLabels[name]}：${(ms / 1000).toFixed(3)} 秒`,
-                 name === 'request' && h('ul', null, ocrTiming.timings.filter(([key]) => !['encode', 'requestJson', 'request', 'download', 'publish', 'total', 'history'].includes(key)).map(([key, duration]) =>
-                   h('li', { key }, `${timingLabels[key]}：${(duration / 1000).toFixed(3)} 秒`)))
-               ))
-             )
-           ),
-          !showHistory && !focusReading && h('div', { className: 'scan-reader__toolbar' },
-          pageControls,
+           !showHistory && !focusReading && h('div', { className: 'scan-reader__toolbar' },
+           pageControls,
           chunks.length > 0 && h('div', { className: 'scan-reader__row', role: 'group', 'aria-label': '点读视图' },
             image && button('原图', { 'aria-pressed': view === 'image', onClick: () => switchView('image') }),
             button(`识别文字（${chunks.length}）`, { 'aria-pressed': view === 'text', onClick: () => switchView('text') }),
